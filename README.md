@@ -2,6 +2,8 @@
 
 A quiet, endless sheet of paper in the browser.
 
+![DrawAPoint: “Draw a point” written in ochre ink on dark paper](preview.png)
+
 **[m1tyarch.github.io/DrawAPoint](https://m1tyarch.github.io/DrawAPoint/)**
 
 - Ink that responds: stylus pressure, and with a mouse or finger, speed.
