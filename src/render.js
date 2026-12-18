@@ -1,0 +1,130 @@
+// Painting. Two layers: `paper` holds the page and everything settled on it,
+// `live` holds only the stroke under the hand, so drawing never repaints the page.
+
+import { traceSamples, sampleStroke } from './ink.js';
+import { shapeOf, imageBox, boxesTouch } from './scene.js';
+import { colorOf } from './pigments.js';
+
+export const PAPER = { dark: '#1b1916', light: '#f1ebe0' };
+const GRAIN = 160; // css px, the size of the repeating paper texture
+
+export function createRenderer(paperCanvas, liveCanvas) {
+  const paper = paperCanvas.getContext('2d');
+  const live = liveCanvas.getContext('2d');
+  const paths = new WeakMap();   // stroke → Path2D in world units
+  const bitmaps = new WeakMap(); // image → ImageBitmap once decoded
+  const grains = {};
+  let dpr = 1, width = 0, height = 0;
+
+  function resize(w, h, ratio) {
+    width = w; height = h; dpr = ratio;
+    for (const c of [paperCanvas, liveCanvas]) {
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+    }
+  }
+
+  function pathOf(stroke) {
+    let p = paths.get(stroke);
+    if (!p) {
+      p = new Path2D();
+      traceSamples(p, shapeOf(stroke).samples);
+      paths.set(stroke, p);
+    }
+    return p;
+  }
+
+  function grainOf(theme) {
+    if (!grains[theme]) {
+      const c = document.createElement('canvas');
+      c.width = c.height = GRAIN;
+      const g = c.getContext('2d');
+      const img = g.createImageData(GRAIN, GRAIN);
+      const tone = theme === 'dark' ? 255 : 60;
+      const depth = theme === 'dark' ? 10 : 14;
+      for (let i = 0; i < img.data.length; i += 4) {
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = tone;
+        img.data[i + 3] = Math.random() * depth;
+      }
+      g.putImageData(img, 0, 0);
+      grains[theme] = paper.createPattern(c, 'repeat');
+    }
+    return grains[theme];
+  }
+
+  function visibleBox(view) {
+    return {
+      minX: -view.x / view.scale, minY: -view.y / view.scale,
+      maxX: (width - view.x) / view.scale, maxY: (height - view.y) / view.scale,
+    };
+  }
+
+  function worldTransform(ctx, view) {
+    ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, view.x * dpr, view.y * dpr);
+  }
+
+  /** The page: paper, grain that travels with it, pictures, then ink. */
+  function drawPage({ doc, view, theme, fading }) {
+    const ctx = paper;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = PAPER[theme];
+    ctx.fillRect(0, 0, paperCanvas.width, paperCanvas.height);
+
+    // The grain moves with the page but keeps its own scale, so it stays fine at any zoom.
+    const grain = grainOf(theme);
+    const ox = ((view.x % GRAIN) + GRAIN) % GRAIN, oy = ((view.y % GRAIN) + GRAIN) % GRAIN;
+    grain.setTransform(new DOMMatrix([dpr, 0, 0, dpr, ox * dpr, oy * dpr]));
+    ctx.fillStyle = grain;
+    ctx.fillRect(0, 0, paperCanvas.width, paperCanvas.height);
+
+    worldTransform(ctx, view);
+    const seen = visibleBox(view);
+
+    ctx.imageSmoothingQuality = 'high';
+    for (const img of doc.images) {
+      if (!boxesTouch(seen, imageBox(img))) continue;
+      const bmp = bitmaps.get(img);
+      if (bmp) {
+        ctx.drawImage(bmp, img.x, img.y, img.w, img.h);
+      } else {
+        ctx.fillStyle = theme === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)';
+        ctx.fillRect(img.x, img.y, img.w, img.h);
+      }
+    }
+
+    for (const s of doc.strokes) {
+      if (!boxesTouch(seen, shapeOf(s).box)) continue;
+      ctx.globalAlpha = fading && fading.has(s) ? 0.22 : 1;
+      ctx.fillStyle = colorOf(s.pigment, theme);
+      ctx.fill(pathOf(s));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** The stroke being drawn: its end is not tapered yet, the hand is still there. */
+  function drawLive({ stroke, view, theme }) {
+    const ctx = live;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+    if (!stroke) return;
+    worldTransform(ctx, view);
+    ctx.beginPath();
+    traceSamples(ctx, sampleStroke(stroke.pts, stroke.size, { pen: stroke.pen, done: false }));
+    ctx.fillStyle = colorOf(stroke.pigment, theme);
+    ctx.fill();
+  }
+
+  /** Decodes a picture once; `onReady` is called when it can be drawn. */
+  async function decode(img, onReady) {
+    if (bitmaps.has(img) || !img.blob) return;
+    bitmaps.set(img, null); // decoding: don't start twice
+    try {
+      bitmaps.set(img, await createImageBitmap(img.blob));
+      onReady();
+    } catch {
+      // A picture that cannot be decoded stays a quiet placeholder.
+    }
+  }
+
+  return { resize, drawPage, drawLive, decode };
+}

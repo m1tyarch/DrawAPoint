@@ -1,0 +1,778 @@
+// DrawAPoint: wiring the page, the hand and the tools together.
+
+import { createView, toWorld, toScreen, zoomAt, fitBox, MIN_SCALE, MAX_SCALE } from './view.js';
+import { createHistory } from './history.js';
+import {
+  createDoc, newId, addStroke, removeStrokes, addImage, removeImage, placedImage,
+  clearDoc, strokesAt, imageAt, contentBox,
+} from './scene.js';
+import { PIGMENTS, colorOf, isPigment } from './pigments.js';
+import { createRenderer, PAPER } from './render.js';
+import { openStore } from './store.js';
+
+const $ = (id) => document.getElementById(id);
+const stage = $('stage');
+const selectionFrame = $('selection');
+const zoomButton = $('zoom');
+const brush = $('brush');
+
+const SIZES = [3, 8, 18];
+const ERASER_RADIUS = 10;   // screen px
+const HANDLE_REACH = 14;    // screen px around a corner that grabs it
+const MAX_PICTURE = 4096;   // px; larger pictures are scaled down on arrival
+
+// --- State ----------------------------------------------------------------
+
+const prefs = { theme: 'dark', tool: 'pen', pigment: 'ink', size: 8 };
+let doc = createDoc();
+let view = createView();
+let history = createHistory();
+let selected = null;   // the picture being arranged
+let gesture = null;    // what the pointer is doing right now
+let penSeen = false;   // once a stylus is used, fingers move the page instead of drawing
+let spaceHeld = false;
+let pointerAt = null;  // last pointer position over the page, for pasting
+const pointers = new Map();
+
+const renderer = createRenderer($('paper'), $('live'));
+
+// --- Painting -------------------------------------------------------------
+
+let pageDirty = false;
+let liveDirty = false;
+let frame = 0;
+
+/** Asks for a repaint on the next frame; many requests in one frame cost one paint. */
+function paint({ page = true, live = false } = {}) {
+  pageDirty ||= page;
+  liveDirty ||= live;
+  frame ||= requestAnimationFrame(draw);
+}
+
+function draw() {
+  frame = 0;
+  if (pageDirty) {
+    renderer.drawPage({ doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null });
+    placeSelection();
+    zoomButton.textContent = `${Math.round(view.scale * 100)}%`;
+  }
+  if (liveDirty) {
+    renderer.drawLive({ stroke: gesture?.kind === 'draw' ? gesture.stroke : null, view, theme: prefs.theme });
+  }
+  pageDirty = liveDirty = false;
+}
+
+function fitCanvas() {
+  renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1);
+  // Resizing a canvas wipes it: draw now, not next frame, so it never flashes empty.
+  cancelAnimationFrame(frame);
+  pageDirty = liveDirty = true;
+  draw();
+}
+
+addEventListener('resize', fitCanvas);
+
+// --- Saving ---------------------------------------------------------------
+
+let store = null;
+let saveTimer = 0;
+let saving = false;
+let saveAgain = false;
+let saveFailed = false;
+
+function changed() {
+  updateHistoryButtons();
+  paint();
+  scheduleSave();
+}
+
+function scheduleSave(delay = 500) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, delay);
+}
+
+async function save() {
+  clearTimeout(saveTimer);
+  if (!store) return;
+  if (saving) { saveAgain = true; return; }
+  saving = true;
+  try {
+    await store.save(doc, view);
+    if (saveFailed) notice('Saved again.');
+    saveFailed = false;
+  } catch {
+    if (!saveFailed) notice('Can’t save the drawing: the browser refused storage.', { stay: true });
+    saveFailed = true;
+  } finally {
+    saving = false;
+    if (saveAgain) { saveAgain = false; save(); }
+  }
+}
+
+addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+addEventListener('pagehide', save);
+
+function savePrefs() {
+  try { localStorage.setItem('drawapoint.prefs', JSON.stringify(prefs)); } catch { /* private mode */ }
+}
+
+// --- History --------------------------------------------------------------
+
+function commit(entry) {
+  history.push(entry);
+  changed();
+}
+
+function undo() {
+  cancelGesture();
+  if (history.undo()) { keepSelectionValid(); changed(); }
+}
+
+function redo() {
+  cancelGesture();
+  if (history.redo()) { keepSelectionValid(); changed(); }
+}
+
+function updateHistoryButtons() {
+  $('undo').disabled = !history.canUndo;
+  $('redo').disabled = !history.canRedo;
+}
+
+// --- Tools and brush --------------------------------------------------------
+
+function buildPalette() {
+  const wells = $('pigments');
+  PIGMENTS.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pigment';
+    b.dataset.pigment = p.id;
+    b.setAttribute('role', 'radio');
+    b.title = `${p.name} (${i + 1})`;
+    b.setAttribute('aria-label', p.name);
+    b.addEventListener('click', () => { setPigment(p.id); brush.classList.remove('open'); });
+    wells.append(b);
+  });
+}
+
+function setTool(tool) {
+  prefs.tool = tool;
+  for (const b of document.querySelectorAll('.tool')) b.setAttribute('aria-checked', b.dataset.tool === tool);
+  updateCursor();
+  savePrefs();
+}
+
+// Choosing a pigment or a size means the person wants to draw: hand them the pen.
+function setPigment(id, { takePen = true } = {}) {
+  prefs.pigment = isPigment(id) ? id : 'ink';
+  for (const b of document.querySelectorAll('.pigment')) b.setAttribute('aria-checked', b.dataset.pigment === prefs.pigment);
+  if (takePen && prefs.tool !== 'pen') setTool('pen');
+  paintSwatches();
+  updateCursor();
+  savePrefs();
+}
+
+function setSize(size, { takePen = true } = {}) {
+  prefs.size = SIZES.includes(size) ? size : 8;
+  for (const b of document.querySelectorAll('.size')) b.setAttribute('aria-checked', +b.dataset.size === prefs.size);
+  if (takePen && prefs.tool !== 'pen') setTool('pen');
+  updateCursor();
+  savePrefs();
+}
+
+function stepSize(dir) {
+  const i = SIZES.indexOf(prefs.size);
+  setSize(SIZES[Math.max(0, Math.min(SIZES.length - 1, i + dir))]);
+}
+
+function paintSwatches() {
+  for (const b of document.querySelectorAll('.pigment')) b.style.setProperty('--c', colorOf(b.dataset.pigment, prefs.theme));
+  $('brush-toggle').style.setProperty('--c', colorOf(prefs.pigment, prefs.theme));
+}
+
+function setTheme(theme) {
+  prefs.theme = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = prefs.theme;
+  document.querySelector('meta[name="theme-color"]').content = PAPER[prefs.theme];
+  paintSwatches();
+  updateCursor();
+  paint({ live: true });
+  savePrefs();
+}
+
+// The cursor is the brush itself: a drop of the pigment, as wide as the line it makes.
+let cursorKey = '';
+function updateCursor() {
+  let css;
+  if (gesture?.kind === 'pan' || gesture?.kind === 'pinch') css = 'grabbing';
+  else if (spaceHeld) css = 'grab';
+  else if (gesture?.kind === 'drag') css = 'move';
+  else if (prefs.tool === 'eraser') css = ringCursor(ERASER_RADIUS * 2, null);
+  else if (prefs.tool === 'pen') css = ringCursor(prefs.size * view.scale, colorOf(prefs.pigment, prefs.theme));
+  else css = 'default';
+  if (css !== cursorKey) {
+    cursorKey = css;
+    stage.style.cursor = css;
+  }
+}
+
+function ringCursor(diameter, fill) {
+  const d = Math.max(4, Math.min(64, diameter));
+  const box = Math.ceil(d + 6);
+  const c = box / 2;
+  const edge = prefs.theme === 'dark' ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.8)';
+  const line = prefs.theme === 'dark' ? 'rgba(236,229,216,.85)' : 'rgba(43,38,33,.8)';
+  const shape = fill
+    ? `<circle cx="${c}" cy="${c}" r="${d / 2}" fill="${fill}" stroke="${edge}" stroke-width="1"/>`
+    : `<circle cx="${c}" cy="${c}" r="${d / 2}" fill="none" stroke="${edge}" stroke-width="3"/><circle cx="${c}" cy="${c}" r="${d / 2}" fill="none" stroke="${line}" stroke-width="1.2"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}">${shape}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${c} ${c}, crosshair`;
+}
+
+// --- Camera ---------------------------------------------------------------
+
+let glide = 0;
+
+function setView(next) {
+  view = next;
+  updateCursor();
+  paint({ live: gesture?.kind === 'draw' });
+  scheduleSave(800);
+}
+
+/** Moves the camera smoothly, so the eye can follow where it went. */
+function glideTo(target) {
+  cancelAnimationFrame(glide);
+  const from = view;
+  const start = performance.now();
+  const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260;
+  // Glide the world point at the centre of the screen, and the scale geometrically,
+  // so a zoom feels even and a pan travels in a straight line.
+  const cx = innerWidth / 2, cy = innerHeight / 2;
+  const a = toWorld(from, cx, cy), b = toWorld(target, cx, cy);
+  const step = (now) => {
+    const t = duration ? Math.min(1, (now - start) / duration) : 1;
+    const e = 1 - (1 - t) ** 3;
+    const scale = from.scale * (target.scale / from.scale) ** e;
+    const wx = a.x + (b.x - a.x) * e, wy = a.y + (b.y - a.y) * e;
+    setView({ x: cx - wx * scale, y: cy - wy * scale, scale });
+    if (t < 1) glide = requestAnimationFrame(step);
+  };
+  glide = requestAnimationFrame(step);
+}
+
+function zoomBy(factor) {
+  glideTo(zoomAt(view, view.scale * factor, innerWidth / 2, innerHeight / 2));
+}
+
+function resetZoom() {
+  glideTo(zoomAt(view, 1, innerWidth / 2, innerHeight / 2));
+}
+
+function fitDrawing() {
+  const box = contentBox(doc);
+  glideTo(box ? fitBox(box, innerWidth, innerHeight) : { x: innerWidth / 2, y: innerHeight / 2, scale: 1 });
+}
+
+// --- Pictures -------------------------------------------------------------
+
+function select(img) {
+  selected = img;
+  paint();
+}
+
+function keepSelectionValid() {
+  if (selected && !doc.images.includes(selected)) selected = null;
+}
+
+function placeSelection() {
+  if (!selected) { selectionFrame.hidden = true; return; }
+  const a = toScreen(view, selected.x, selected.y);
+  selectionFrame.hidden = false;
+  selectionFrame.style.transform = `translate(${a.x}px, ${a.y}px)`;
+  selectionFrame.style.width = `${selected.w * view.scale}px`;
+  selectionFrame.style.height = `${selected.h * view.scale}px`;
+  selectionFrame.classList.toggle('below', a.y < 56);
+}
+
+function removeSelected() {
+  if (!selected) return;
+  const img = selected;
+  selected = null;
+  commit(removeImage(doc, img));
+}
+
+/** Which corner of the selected picture is under the screen point, if any. */
+function cornerAt(sx, sy) {
+  if (!selected) return null;
+  const a = toScreen(view, selected.x, selected.y);
+  const w = selected.w * view.scale, h = selected.h * view.scale;
+  const corners = { nw: [a.x, a.y], ne: [a.x + w, a.y], se: [a.x + w, a.y + h], sw: [a.x, a.y + h] };
+  for (const [name, [cx, cy]] of Object.entries(corners)) {
+    if (Math.hypot(sx - cx, sy - cy) <= HANDLE_REACH) return name;
+  }
+  return null;
+}
+
+async function receivePicture(file, at) {
+  let blob = file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    notice('That picture couldn’t be opened.');
+    return;
+  }
+  let nw = bitmap.width, nh = bitmap.height;
+  if (Math.max(nw, nh) > MAX_PICTURE) {
+    const k = MAX_PICTURE / Math.max(nw, nh);
+    nw = Math.round(nw * k); nh = Math.round(nh * k);
+    const c = document.createElement('canvas');
+    c.width = nw; c.height = nh;
+    c.getContext('2d').drawImage(bitmap, 0, 0, nw, nh);
+    blob = await new Promise((r) => c.toBlob(r, 'image/webp', 0.92)) || blob;
+  }
+  bitmap.close?.();
+
+  // Arrive at the pointer, at most 60% of the visible page, never larger than itself.
+  const centre = toWorld(view, ...(at || [innerWidth / 2, innerHeight / 2]));
+  const room = Math.min((innerWidth * 0.6) / view.scale / nw, (innerHeight * 0.6) / view.scale / nh, 1);
+  const w = Math.max(24, Math.round(nw * room)), h = Math.max(24, Math.round(nh * room));
+  const img = { id: newId('i'), x: Math.round(centre.x - w / 2), y: Math.round(centre.y - h / 2), w, h, nw, nh, blob };
+
+  renderer.decode(img, () => paint());
+  selected = img;
+  commit(addImage(doc, img));
+}
+
+// Browsers expose a pasted picture either as a file or only as a clipboard item.
+function pictureIn(data) {
+  const file = [...(data?.files || [])].find((f) => f.type.startsWith('image/'));
+  if (file) return file;
+  const item = [...(data?.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+  return item?.getAsFile() || null;
+}
+
+addEventListener('paste', (e) => {
+  const file = pictureIn(e.clipboardData);
+  if (!file) return;
+  e.preventDefault();
+  receivePicture(file, pointerAt);
+});
+
+stage.addEventListener('dragover', (e) => {
+  if (![...e.dataTransfer.types].includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+  stage.classList.add('dropping');
+});
+
+stage.addEventListener('dragleave', (e) => {
+  if (e.target === stage || !stage.contains(e.relatedTarget)) stage.classList.remove('dropping');
+});
+
+stage.addEventListener('drop', (e) => {
+  stage.classList.remove('dropping');
+  const file = pictureIn(e.dataTransfer);
+  if (!file) return;
+  e.preventDefault();
+  receivePicture(file, [e.clientX, e.clientY]);
+});
+
+$('remove-picture').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('remove-picture').addEventListener('click', removeSelected);
+
+// --- The hand -------------------------------------------------------------
+
+// Mice and fingers carry no pressure, so speed stands in for it: a quick
+// movement leaves a thinner line, as a real pen would.
+function pressureOf(e, prev) {
+  if (e.pointerType === 'pen') return e.pressure > 0 ? e.pressure : (prev?.p ?? 0.5);
+  if (!prev) return 1;
+  const dt = Math.max(1, e.timeStamp - prev.t);
+  const speed = Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) / dt; // px per ms
+  const target = 1 - 0.5 * Math.min(1, speed / 3);
+  return prev.p + (target - prev.p) * 0.3;
+}
+
+function addPoint(g, e) {
+  const p = pressureOf(e, g.last);
+  const w = toWorld(view, e.clientX, e.clientY);
+  if (g.last) {
+    // Ignore jitter smaller than a screen pixel; it only adds noise.
+    if (Math.hypot(e.clientX - g.last.sx, e.clientY - g.last.sy) < 1) return;
+  }
+  g.stroke.pts.push(round(w.x, 100), round(w.y, 100), round(p, 1000));
+  g.last = { sx: e.clientX, sy: e.clientY, t: e.timeStamp, p };
+}
+
+function round(v, k) {
+  return Math.round(v * k) / k;
+}
+
+// Sweep the whole way from the last position: a quick flick can travel far
+// between two events, and every stroke it crossed should go.
+function eraseAt(e) {
+  const [x0, y0] = gesture.last || [e.clientX, e.clientY];
+  const steps = Math.max(1, Math.ceil(Math.hypot(e.clientX - x0, e.clientY - y0) / (ERASER_RADIUS / 2)));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const w = toWorld(view, x0 + (e.clientX - x0) * t, y0 + (e.clientY - y0) * t);
+    for (const s of strokesAt(doc, w.x, w.y, ERASER_RADIUS / view.scale)) gesture.marked.add(s);
+  }
+  gesture.last = [e.clientX, e.clientY];
+  paint();
+}
+
+function begin(e) {
+  const at = [e.clientX, e.clientY];
+  const w = toWorld(view, ...at);
+
+  // A picture that is already selected can be moved or resized with any tool.
+  const corner = cornerAt(...at);
+  if (corner && e.button === 0) {
+    return { kind: 'resize', corner, before: box(selected), start: w };
+  }
+  if (selected && e.button === 0 && imageAt(doc, w.x, w.y) === selected && !spaceHeld) {
+    return { kind: 'drag', before: box(selected), start: w };
+  }
+
+  const fingerAfterPen = e.pointerType === 'touch' && penSeen;
+  if (e.button === 1 || spaceHeld || fingerAfterPen) return { kind: 'pan', last: at };
+  if (e.button !== 0) return null;
+
+  if (prefs.tool === 'move') {
+    const img = imageAt(doc, w.x, w.y);
+    if (img) { select(img); return { kind: 'drag', before: box(img), start: w }; }
+    select(null);
+    return { kind: 'pan', last: at };
+  }
+
+  select(null);
+  if (prefs.tool === 'eraser') return { kind: 'erase', marked: new Set() };
+  return {
+    kind: 'draw',
+    stroke: { id: newId('s'), pigment: prefs.pigment, size: prefs.size, pen: e.pointerType === 'pen', pts: [] },
+    last: null,
+  };
+}
+
+function box(img) {
+  return { x: img.x, y: img.y, w: img.w, h: img.h };
+}
+
+stage.addEventListener('pointerdown', (e) => {
+  pointerAt = [e.clientX, e.clientY];
+  if (e.pointerType === 'pen') penSeen = true;
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  stage.setPointerCapture(e.pointerId);
+  brush.classList.remove('open');
+  cancelAnimationFrame(glide);
+
+  // A second finger means the page is being moved, not drawn on.
+  if (e.pointerType === 'touch' && pointers.size === 2) {
+    cancelGesture();
+    gesture = startPinch();
+    updateCursor();
+    return;
+  }
+  if (gesture) return;
+
+  gesture = begin(e);
+  if (!gesture) return;
+  if (gesture.kind === 'draw') { addPoint(gesture, e); paint({ page: false, live: true }); }
+  if (gesture.kind === 'erase') eraseAt(e);
+  updateCursor();
+});
+
+stage.addEventListener('pointermove', (e) => {
+  pointerAt = [e.clientX, e.clientY];
+  if (!pointers.has(e.pointerId)) {
+    if (prefs.tool === 'move' || selected) hoverCursor(e);
+    return;
+  }
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (!gesture) return;
+
+  switch (gesture.kind) {
+    case 'draw':
+      for (const ev of coalesced(e)) addPoint(gesture, ev);
+      paint({ page: false, live: true });
+      break;
+    case 'erase':
+      for (const ev of coalesced(e)) eraseAt(ev);
+      break;
+    case 'pan': {
+      const [lx, ly] = gesture.last;
+      gesture.last = [e.clientX, e.clientY];
+      setView({ ...view, x: view.x + e.clientX - lx, y: view.y + e.clientY - ly });
+      break;
+    }
+    case 'pinch':
+      movePinch();
+      break;
+    case 'drag': {
+      const w = toWorld(view, e.clientX, e.clientY);
+      selected.x = Math.round(gesture.before.x + w.x - gesture.start.x);
+      selected.y = Math.round(gesture.before.y + w.y - gesture.start.y);
+      paint();
+      break;
+    }
+    case 'resize':
+      resizeTo(toWorld(view, e.clientX, e.clientY));
+      paint();
+      break;
+  }
+});
+
+// Every position the hardware reported since the last frame, not just the latest.
+function coalesced(e) {
+  const list = e.getCoalescedEvents?.();
+  return list?.length ? list : [e];
+}
+
+function hoverCursor(e) {
+  if (gesture || spaceHeld) return;
+  const corner = cornerAt(e.clientX, e.clientY);
+  const w = toWorld(view, e.clientX, e.clientY);
+  let css = null;
+  if (corner) css = corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize';
+  else if (selected && imageAt(doc, w.x, w.y) === selected) css = 'move';
+  else if (prefs.tool === 'move' && imageAt(doc, w.x, w.y)) css = 'pointer';
+  if (css) { cursorKey = css; stage.style.cursor = css; } else updateCursor();
+}
+
+/** Resizes from a corner along the picture's diagonal: proportions kept, opposite corner fixed. */
+function resizeTo(w) {
+  const b = gesture.before;
+  const right = gesture.corner.includes('e'), bottom = gesture.corner.includes('s');
+  const anchorX = right ? b.x : b.x + b.w;
+  const anchorY = bottom ? b.y : b.y + b.h;
+  // How far along the diagonal the pointer is, measured from the fixed corner.
+  const px = (w.x - anchorX) * (right ? 1 : -1);
+  const py = (w.y - anchorY) * (bottom ? 1 : -1);
+  const t = (px * b.w + py * b.h) / (b.w * b.w + b.h * b.h);
+  const width = Math.max(24, b.w * t);
+  const height = width * (b.h / b.w);
+  selected.w = Math.round(width);
+  selected.h = Math.round(height);
+  selected.x = Math.round(right ? anchorX : anchorX - width);
+  selected.y = Math.round(bottom ? anchorY : anchorY - height);
+}
+
+function startPinch() {
+  const [a, b] = [...pointers.values()];
+  const centre = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  return { kind: 'pinch', dist: Math.hypot(a[0] - b[0], a[1] - b[1]), anchor: toWorld(view, ...centre), scale: view.scale };
+}
+
+function movePinch() {
+  if (pointers.size < 2) return;
+  const [a, b] = [...pointers.values()];
+  const centre = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, gesture.scale * dist / (gesture.dist || 1)));
+  // The world point that started between the fingers stays between them.
+  setView({ x: centre[0] - gesture.anchor.x * scale, y: centre[1] - gesture.anchor.y * scale, scale });
+}
+
+function finish(e) {
+  if (!pointers.delete(e.pointerId)) return;
+  if (!gesture) return;
+
+  // Lifting one finger of a pinch: wait for the other, don't start drawing.
+  if (gesture.kind === 'pinch') {
+    if (pointers.size === 0) gesture = null;
+    updateCursor();
+    return;
+  }
+  if (pointers.size > 0) return;
+
+  const g = gesture;
+  gesture = null;
+  switch (g.kind) {
+    case 'draw':
+      paint({ page: false, live: true });
+      if (g.stroke.pts.length) commit(addStroke(doc, g.stroke));
+      break;
+    case 'erase':
+      if (g.marked.size) commit(removeStrokes(doc, [...g.marked]));
+      else paint();
+      break;
+    case 'drag':
+    case 'resize': {
+      const b = g.before;
+      if (b.x !== selected.x || b.y !== selected.y || b.w !== selected.w) commit(placedImage(selected, b));
+      break;
+    }
+  }
+  updateCursor();
+}
+
+/** Abandons the current gesture without leaving anything behind. */
+function cancelGesture() {
+  if (!gesture) return;
+  const g = gesture;
+  gesture = null;
+  if ((g.kind === 'drag' || g.kind === 'resize') && selected) Object.assign(selected, g.before);
+  paint({ live: true });
+  updateCursor();
+}
+
+stage.addEventListener('pointerup', finish);
+stage.addEventListener('pointercancel', (e) => {
+  if (gesture?.kind === 'draw' || gesture?.kind === 'erase') cancelGesture();
+  finish(e);
+});
+stage.addEventListener('pointerleave', () => { if (!gesture) pointerAt = null; });
+
+addEventListener('blur', () => {
+  spaceHeld = false;
+  updateCursor();
+});
+
+// Trackpad: two fingers move the page, a pinch zooms (it arrives as ctrl + wheel).
+// A mouse wheel moves the page too; hold Ctrl to zoom with it.
+stage.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  cancelAnimationFrame(glide);
+  const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
+  let dx = e.deltaX * unit, dy = e.deltaY * unit;
+  if (e.ctrlKey || e.metaKey) {
+    // Trackpads send many small steps, mouse wheels a few big ones: cap each step.
+    const step = Math.max(-30, Math.min(30, dy));
+    setView(zoomAt(view, view.scale * Math.exp(-step * 0.01), e.clientX, e.clientY));
+    return;
+  }
+  if (e.shiftKey && dx === 0) [dx, dy] = [dy, 0];
+  setView({ ...view, x: view.x - dx, y: view.y - dy });
+}, { passive: false });
+
+// Safari reports trackpad pinches as gesture events instead.
+let gestureScale = 1;
+stage.addEventListener('gesturestart', (e) => { e.preventDefault(); gestureScale = 1; });
+stage.addEventListener('gesturechange', (e) => {
+  e.preventDefault();
+  setView(zoomAt(view, view.scale * (e.scale / gestureScale), e.clientX, e.clientY));
+  gestureScale = e.scale;
+});
+
+// --- Keyboard -------------------------------------------------------------
+
+addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+
+  if (mod && key === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && key === 'y') { e.preventDefault(); redo(); return; }
+  if (mod && (key === '=' || key === '+')) { e.preventDefault(); zoomBy(1.25); return; }
+  if (mod && key === '-') { e.preventDefault(); zoomBy(0.8); return; }
+  if (mod || e.altKey) return;
+
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!spaceHeld) { spaceHeld = true; updateCursor(); }
+    return;
+  }
+  if (e.repeat) return;
+
+  if ((key === 'delete' || key === 'backspace') && selected) { e.preventDefault(); removeSelected(); return; }
+  if (key === 'escape') { cancelGesture(); select(null); brush.classList.remove('open'); return; }
+  if (e.shiftKey && e.code === 'Digit1') { fitDrawing(); return; }
+  if (key === '0') { resetZoom(); return; }
+
+  const digit = /^Digit([1-9])$/.exec(e.code);
+  if (digit && !e.shiftKey && PIGMENTS[digit[1] - 1]) { setPigment(PIGMENTS[digit[1] - 1].id); return; }
+
+  switch (key) {
+    case 'p': case 'b': setTool('pen'); break;
+    case 'e': setTool('eraser'); break;
+    case 'v': setTool('move'); break;
+    case '[': stepSize(-1); break;
+    case ']': stepSize(1); break;
+    case 't': setTheme(prefs.theme === 'dark' ? 'light' : 'dark'); break;
+  }
+});
+
+addEventListener('keyup', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); spaceHeld = false; updateCursor(); }
+});
+
+// --- Notice ---------------------------------------------------------------
+
+let noticeTimer = 0;
+function notice(text, { action, onAction, stay = false } = {}) {
+  const box = $('notice');
+  const button = $('notice-action');
+  $('notice-text').textContent = text;
+  button.hidden = !action;
+  button.textContent = action || '';
+  const hide = () => box.classList.remove('shown');
+  button.onclick = () => { hide(); onAction?.(); };
+  box.classList.add('shown');
+  clearTimeout(noticeTimer);
+  if (!stay) noticeTimer = setTimeout(hide, action ? 5000 : 3000);
+}
+
+// --- Dock -----------------------------------------------------------------
+
+// Like a toolbar on the Mac, the controls don't take focus from a click: a
+// focused button would be pressed again by the Space held to move the page.
+for (const el of [document.querySelector('.dock'), zoomButton, $('notice'), selectionFrame]) {
+  el.addEventListener('mousedown', (e) => e.preventDefault());
+}
+
+for (const b of document.querySelectorAll('.tool')) b.addEventListener('click', () => setTool(b.dataset.tool));
+for (const b of document.querySelectorAll('.size')) b.addEventListener('click', () => { setSize(+b.dataset.size); brush.classList.remove('open'); });
+$('brush-toggle').addEventListener('click', () => {
+  const open = brush.classList.toggle('open');
+  $('brush-toggle').setAttribute('aria-expanded', open);
+});
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+$('theme').addEventListener('click', () => setTheme(prefs.theme === 'dark' ? 'light' : 'dark'));
+$('clear').addEventListener('click', () => {
+  if (!doc.strokes.length && !doc.images.length) return;
+  select(null);
+  commit(clearDoc(doc));
+  notice('Page cleared.', { action: 'Undo', onAction: undo });
+});
+zoomButton.addEventListener('click', resetZoom);
+zoomButton.addEventListener('dblclick', fitDrawing);
+
+// --- Start ----------------------------------------------------------------
+
+async function start() {
+  try {
+    Object.assign(prefs, JSON.parse(localStorage.getItem('drawapoint.prefs') || '{}'));
+  } catch { /* keep defaults */ }
+
+  buildPalette();
+  setTheme(prefs.theme);
+  setTool(['pen', 'eraser', 'move'].includes(prefs.tool) ? prefs.tool : 'pen');
+  setPigment(prefs.pigment, { takePen: false });
+  setSize(prefs.size, { takePen: false });
+
+  view = { x: innerWidth / 2, y: innerHeight / 2, scale: 1 };
+  fitCanvas();
+
+  try {
+    store = await openStore();
+    const page = await store.load();
+    if (page) {
+      // Anything drawn while the page was loading goes on top of it.
+      doc = { strokes: [...page.strokes, ...doc.strokes], images: [...page.images, ...doc.images] };
+      if (page.view) view = page.view;
+      for (const img of doc.images) renderer.decode(img, () => paint());
+    }
+  } catch {
+    store = null;
+    notice('This browser won’t keep the drawing between visits.', { stay: true });
+  }
+  history = createHistory();
+  updateHistoryButtons();
+  updateCursor();
+  paint({ live: true });
+}
+
+start();

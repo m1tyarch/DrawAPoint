@@ -1,312 +1,95 @@
 <!DOCTYPE html>
-<html lang="en" class="theme-dark">
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="DrawAPoint — Infinite canvas for drawing in the browser. Draw freely, zoom, and pan without boundaries.">
-  <meta name="theme-color" content="#121316">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="DrawAPoint — a quiet, endless sheet of paper in the browser.">
+  <meta name="theme-color" content="#1b1916">
   <title>DrawAPoint</title>
-  
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
+  <script>
+    // Apply the saved theme before the first paint, so the page never flashes.
+    try {
+      const theme = JSON.parse(localStorage.getItem('drawapoint.prefs') || '{}').theme;
+      if (theme === 'light') document.documentElement.dataset.theme = 'light';
+    } catch {}
+  </script>
+  <script type="module" src="src/main.js"></script>
 </head>
-<body class="theme-dark">
-  <!-- Canvases: main (for grid and committed strokes) and active (for drawing current stroke without lag) -->
-  <div id="canvas-container" class="canvas-container">
-    <canvas id="main-canvas"></canvas>
-    <canvas id="active-canvas"></canvas>
-
-    <!-- Selection overlay for pasted images / screenshots -->
-    <div id="image-selection-box" class="image-selection-box hidden">
-      <div class="selection-drag-area" title="Drag to move image"></div>
-      <div class="resize-handle handle-nw" data-handle="nw" title="Resize"></div>
-      <div class="resize-handle handle-ne" data-handle="ne" title="Resize"></div>
-      <div class="resize-handle handle-se" data-handle="se" title="Resize"></div>
-      <div class="resize-handle handle-sw" data-handle="sw" title="Resize"></div>
-      <div class="selection-actions" id="selection-actions">
-        <span class="selection-dim-pill" id="selection-dim-pill"></span>
-        <button type="button" class="selection-action-btn" id="btn-image-reset-size" title="Original size (1:1)" aria-label="Original size">
-          1:1
-        </button>
-        <button type="button" class="selection-action-btn btn-danger" id="btn-image-delete" title="Delete image (Delete / Backspace)" aria-label="Delete image">
-          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M3 6h18"/>
-            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-          </svg>
-        </button>
-        <button type="button" class="selection-action-btn btn-confirm" id="btn-image-done" title="Done (Escape or click canvas)" aria-label="Done">
-          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="20 6 9 17 4 12"/>
-          </svg>
-        </button>
-      </div>
+<body>
+  <main class="stage" id="stage">
+    <canvas id="paper"></canvas>
+    <canvas id="live"></canvas>
+    <div class="selection" id="selection" hidden>
+      <i class="handle" data-corner="nw"></i>
+      <i class="handle" data-corner="ne"></i>
+      <i class="handle" data-corner="se"></i>
+      <i class="handle" data-corner="sw"></i>
+      <button type="button" class="selection-remove" id="remove-picture" title="Remove picture (Delete)" aria-label="Remove picture">
+        <svg viewBox="0 0 24 24"><path d="M5 7h14M10 4.5h4M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/></svg>
+      </button>
     </div>
-  </div>
+  </main>
 
-  <!-- Floating top toolbar -->
-  <header id="toolbar" class="toolbar-dock" role="toolbar" aria-label="DrawAPoint Toolbar">
-    <div class="toolbar-group tools-group">
-      <button type="button" class="tool-btn active" data-tool="pen" title="Pen (B)" aria-label="Pen (B)" aria-pressed="true">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m12 19 7-7 3 3-7 7-3-3z"/>
-          <path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18"/>
-          <path d="m2 2 7.586 7.586"/>
-          <circle cx="11" cy="11" r="2"/>
-        </svg>
+  <nav class="dock" aria-label="Tools">
+    <div class="group" role="radiogroup" aria-label="Tool">
+      <button type="button" class="tool" data-tool="pen" role="radio" title="Pen (P)" aria-label="Pen">
+        <svg viewBox="0 0 24 24"><path d="M4.5 19.5l1.2-4.6L15.8 4.8a1.9 1.9 0 0 1 2.7 0l.7.7a1.9 1.9 0 0 1 0 2.7L9.1 18.3z"/><path d="M14.3 6.3l3.4 3.4"/></svg>
       </button>
-
-      <button type="button" class="tool-btn" data-tool="eraser" title="Eraser (E) — delete strokes" aria-label="Eraser (E)" aria-pressed="false">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
-          <path d="M22 21H7"/>
-          <path d="m5 11 9 9"/>
-        </svg>
+      <button type="button" class="tool" data-tool="eraser" role="radio" title="Eraser (E)" aria-label="Eraser">
+        <svg viewBox="0 0 24 24"><path d="M9 19.5h10.5"/><path d="M5.2 14.8l8.4-8.4a2 2 0 0 1 2.8 0l2.4 2.4a2 2 0 0 1 0 2.8l-7.7 7.7H9.6l-4.4-1.7a1.8 1.8 0 0 1 0-2.8z"/><path d="M9.8 10.2l5.6 5.6"/></svg>
       </button>
-
-      <button type="button" class="tool-btn" data-tool="hand" title="Hand / Pan (H or hold Space)" aria-label="Pan (H)" aria-pressed="false">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/>
-          <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/>
-          <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/>
-          <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
-        </svg>
+      <button type="button" class="tool" data-tool="move" role="radio" title="Move (V) — pictures and the page" aria-label="Move">
+        <svg viewBox="0 0 24 24"><path d="M6.5 4.5l11.5 5.2-5 1.6-2 5.2z"/></svg>
       </button>
     </div>
 
-    <div class="toolbar-divider" role="separator"></div>
+    <span class="sep"></span>
 
-    <!-- Color selection: default white and custom picker -->
-    <div class="toolbar-group color-group">
-      <div class="color-palette" id="color-palette">
-        <button type="button" class="color-swatch active" data-color="#ffffff" title="White" aria-label="White color" style="--swatch-color: #ffffff;"></button>
-      </div>
-
-      <div class="custom-color-wrapper" title="Pick custom color">
-        <label for="custom-color-input" class="custom-color-label" id="custom-color-preview" aria-label="Pick custom color">
-          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-        </label>
-        <input type="color" id="custom-color-input" value="#ffffff" tabindex="-1">
-      </div>
-    </div>
-
-    <div class="toolbar-divider" role="separator"></div>
-
-    <!-- Brush size -->
-    <div class="toolbar-group size-group">
-      <button type="button" class="size-btn" data-size="2" title="Thin (2px)" aria-label="Brush size 2px">
-        <span class="dot-preview" style="--dot-size: 3px;"></span>
+    <div class="brush" id="brush">
+      <button type="button" class="brush-toggle" id="brush-toggle" title="Pigment and size" aria-label="Pigment and size" aria-expanded="false">
+        <span class="swatch"></span>
       </button>
-      <button type="button" class="size-btn active" data-size="5" title="Medium (5px)" aria-label="Brush size 5px">
-        <span class="dot-preview" style="--dot-size: 6px;"></span>
-      </button>
-      <button type="button" class="size-btn" data-size="12" title="Thick (12px)" aria-label="Brush size 12px">
-        <span class="dot-preview" style="--dot-size: 11px;"></span>
-      </button>
-      <button type="button" class="size-btn" data-size="24" title="Extra Thick (24px)" aria-label="Brush size 24px">
-        <span class="dot-preview" style="--dot-size: 17px;"></span>
-      </button>
-    </div>
-
-    <div class="toolbar-divider" role="separator"></div>
-
-    <!-- History: Undo / Redo -->
-    <div class="toolbar-group history-group">
-      <button type="button" class="action-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)" disabled>
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 7v6h6"/>
-          <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
-        </svg>
-      </button>
-
-      <button type="button" class="action-btn" id="btn-redo" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" aria-label="Redo (Ctrl+Y)" disabled>
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 7v6h-6"/>
-          <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>
-        </svg>
-      </button>
-    </div>
-
-    <div class="toolbar-divider" role="separator"></div>
-
-    <!-- Actions and menu -->
-    <div class="toolbar-group actions-group">
-      <button type="button" class="action-btn" id="btn-clear" title="Clear canvas" aria-label="Clear canvas">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 6h18"/>
-          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-        </svg>
-      </button>
-
-      <button type="button" class="action-btn" id="btn-menu-toggle" title="Menu and options" aria-label="Menu and options" aria-expanded="false" aria-haspopup="true">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="1"/>
-          <circle cx="12" cy="5" r="1"/>
-          <circle cx="12" cy="19" r="1"/>
-        </svg>
-      </button>
-    </div>
-  </header>
-
-  <!-- Dropdown menu -->
-  <div id="dropdown-menu" class="dropdown-menu hidden" role="menu" aria-label="Canvas Menu">
-    <div class="menu-section">
-      <div class="menu-title">Appearance</div>
-      <div class="menu-row">
-        <span>Grid Style</span>
-        <div class="pill-selector" id="grid-selector">
-          <button type="button" class="pill-opt active" data-grid="dots">Dots</button>
-          <button type="button" class="pill-opt" data-grid="lines">Grid</button>
-          <button type="button" class="pill-opt" data-grid="none">None</button>
+      <div class="brush-panel">
+        <div class="group" id="pigments" role="radiogroup" aria-label="Pigment"></div>
+        <span class="sep"></span>
+        <div class="group" role="radiogroup" aria-label="Size">
+          <button type="button" class="size" data-size="3" role="radio" title="Fine ([ and ])" aria-label="Fine"><i style="--d:4px"></i></button>
+          <button type="button" class="size" data-size="8" role="radio" title="Medium ([ and ])" aria-label="Medium"><i style="--d:8px"></i></button>
+          <button type="button" class="size" data-size="18" role="radio" title="Broad ([ and ])" aria-label="Broad"><i style="--d:13px"></i></button>
         </div>
       </div>
-      <div class="menu-row">
-        <span>Color Theme</span>
-        <button type="button" class="theme-toggle-btn" id="btn-theme-toggle" aria-label="Toggle theme">
-          <span class="theme-text">Dark</span>
-          <svg class="icon-sm theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
-          <svg class="icon-sm theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-        </button>
-      </div>
     </div>
 
-    <div class="menu-divider"></div>
+    <span class="sep"></span>
 
-    <div class="menu-section">
-      <button type="button" class="menu-item" id="menu-shortcuts" role="menuitem">
-        <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>Keyboard Shortcuts (?)</span>
+    <div class="group">
+      <button type="button" class="action" id="undo" title="Undo (Ctrl Z)" aria-label="Undo" disabled>
+        <svg viewBox="0 0 24 24"><path d="M9 6.5L5 10.5l4 4"/><path d="M5.5 10.5H14a4.5 4.5 0 0 1 0 9h-2.5"/></svg>
+      </button>
+      <button type="button" class="action" id="redo" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled>
+        <svg viewBox="0 0 24 24"><path d="M15 6.5l4 4-4 4"/><path d="M18.5 10.5H10a4.5 4.5 0 0 0 0 9h2.5"/></svg>
       </button>
     </div>
-  </div>
 
-  <!-- Zoom and navigation widget (bottom-left) -->
-  <nav class="zoom-widget" aria-label="Zoom and Navigation">
-    <button type="button" class="zoom-btn" id="btn-zoom-out" title="Zoom out (Ctrl + -)" aria-label="Zoom out">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-    </button>
-    
-    <button type="button" class="zoom-value-btn" id="btn-zoom-reset" title="Reset zoom to 100% (Key 0)" aria-label="Reset zoom to 100%">
-      <span id="zoom-percentage" class="zoom-percentage">
-        <span id="zoom-ticker" class="zoom-ticker" aria-hidden="true"></span><span class="zoom-unit" aria-hidden="true">%</span>
-      </span>
-    </button>
+    <span class="sep"></span>
 
-    <button type="button" class="zoom-btn" id="btn-zoom-in" title="Zoom in (Ctrl + +)" aria-label="Zoom in">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-    </button>
-
-    <div class="zoom-divider"></div>
-
-    <button type="button" class="zoom-btn" id="btn-fit-view" title="Fit content to view (Shift + 1)" aria-label="Fit content to view">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-      </svg>
-    </button>
+    <div class="group">
+      <button type="button" class="action" id="theme" title="Light or dark (T)" aria-label="Switch between light and dark">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path class="fill" d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg>
+      </button>
+      <button type="button" class="action" id="clear" title="Clear the page" aria-label="Clear the page">
+        <svg viewBox="0 0 24 24"><path d="M5 7h14M10 4.5h4M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/></svg>
+      </button>
+    </div>
   </nav>
 
-  <!-- Clean UI toggle button (bottom-right) -->
-  <aside class="ui-toggles">
-    <button type="button" class="floating-btn" id="btn-toggle-ui" title="Toggle UI panels (F)" aria-label="Toggle UI panels">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M15 3h6v6"/>
-        <path d="M9 21H3v-6"/>
-        <path d="M21 3l-7 7"/>
-        <path d="M3 21l7-7"/>
-      </svg>
-    </button>
-  </aside>
+  <button type="button" class="zoom" id="zoom" title="Back to 100% (0) · Fit the drawing (Shift 1)">100%</button>
 
-  <!-- Keyboard shortcuts modal dialog -->
-  <dialog id="modal-shortcuts" class="modal-dialog">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>Shortcuts & Controls</h2>
-        <button type="button" class="modal-close-btn" id="btn-close-shortcuts" aria-label="Close">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-      <div class="modal-body">
-        <div class="shortcut-list">
-          <div class="shortcut-row">
-            <span class="shortcut-label">Draw</span>
-            <span class="kbd-combo"><kbd>Left Click</kbd> / <kbd>Touch</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Pan / Move Canvas</span>
-            <span class="kbd-combo"><kbd>Space</kbd> + Drag / <kbd>Middle Click</kbd> / 2 fingers</span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Zoom</span>
-            <span class="kbd-combo"><kbd>Mouse Wheel</kbd> / Pinch to zoom</span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Pen Tool</span>
-            <span class="kbd-combo"><kbd>B</kbd> or <kbd>P</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Eraser Tool</span>
-            <span class="kbd-combo"><kbd>E</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Hand (Pan) Tool</span>
-            <span class="kbd-combo"><kbd>H</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Paste Screenshot / Image</span>
-            <span class="kbd-combo"><kbd>Ctrl</kbd> + <kbd>V</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Undo</span>
-            <span class="kbd-combo"><kbd>Ctrl</kbd> + <kbd>Z</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Redo</span>
-            <span class="kbd-combo"><kbd>Ctrl</kbd> + <kbd>Y</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Reset Zoom to 100%</span>
-            <span class="kbd-combo"><kbd>0</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Fit Drawing to View</span>
-            <span class="kbd-combo"><kbd>Shift</kbd> + <kbd>1</kbd></span>
-          </div>
-          <div class="shortcut-row">
-            <span class="shortcut-label">Toggle UI Panels</span>
-            <span class="kbd-combo"><kbd>F</kbd></span>
-          </div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-primary" id="btn-ack-shortcuts">Got It</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Clear canvas confirmation dialog -->
-  <dialog id="modal-clear-confirm" class="modal-dialog">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>Clear canvas?</h2>
-      </div>
-      <div class="modal-body">
-        <p>All strokes on the canvas will be removed. You can undo this action with <kbd>Ctrl+Z</kbd>.</p>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-secondary" id="btn-cancel-clear">Cancel</button>
-        <button type="button" class="btn-danger" id="btn-confirm-clear">Clear All</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Toast notifications container -->
-  <div id="toast-container" class="toast-container" aria-live="polite"></div>
-
-  <script src="app.js"></script>
+  <div class="notice" id="notice" role="status" aria-live="polite">
+    <span id="notice-text"></span>
+    <button type="button" id="notice-action" hidden></button>
+  </div>
 </body>
 </html>

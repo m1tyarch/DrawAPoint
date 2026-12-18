@@ -1,5 +1,45 @@
-DrawAPoint
+# DrawAPoint
 
-Drawing application for the browser.
+A quiet, endless sheet of paper in the browser.
 
-Site: [https://m1tyarch.github.io/DrawAPoint/](https://m1tyarch.github.io/DrawAPoint/)
+**[m1tyarch.github.io/DrawAPoint](https://m1tyarch.github.io/DrawAPoint/)**
+
+- Ink that responds: stylus pressure, and with a mouse or finger, speed.
+- Seven pigments that read well on dark paper and on light.
+- Paste or drop a screenshot, then draw over it.
+- Everything stays in your browser, between visits.
+
+## Hands
+
+| | |
+|---|---|
+| Draw | drag · stylus |
+| Move the page | two fingers · Space + drag · middle button · Move tool |
+| Zoom | pinch · Ctrl + scroll · Ctrl + / − |
+| 100% · fit drawing | 0 · Shift 1 (or click / double-click the zoom) |
+| Pen · Eraser · Move | P · E · V |
+| Pigments · size | 1–7 · [ ] |
+| Undo · redo | Ctrl Z · Ctrl Shift Z |
+| Light or dark | T |
+
+Once a stylus is used, a finger moves the page instead of drawing.
+
+## Inside
+
+Plain ES modules, no build, no dependencies.
+
+```
+src/ink.js       points → smooth, pressure-shaped outline
+src/scene.js     the document and its undoable changes
+src/view.js      camera
+src/render.js    paper and ink on two canvases
+src/store.js     IndexedDB; brings over drawings from older versions
+src/main.js      input, tools, dock
+```
+
+Run locally with any static server (modules don't load from `file://`):
+
+```sh
+python3 -m http.server
+node --test test/
+```
