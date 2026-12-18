@@ -9,6 +9,7 @@ import {
 import { PIGMENTS, colorOf, isPigment } from './pigments.js';
 import { createRenderer, PAPER } from './render.js';
 import { openStore } from './store.js';
+import { keyOf } from './keys.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -661,7 +662,7 @@ stage.addEventListener('gesturechange', (e) => {
 
 addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
-  const key = e.key.toLowerCase();
+  const key = keyOf(e);
 
   if (mod && key === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && key === 'y') { e.preventDefault(); redo(); return; }

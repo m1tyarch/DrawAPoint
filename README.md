@@ -23,6 +23,7 @@ A quiet, endless sheet of paper in the browser.
 | Light or dark | T |
 
 Once a stylus is used, a finger moves the page instead of drawing.
+Shortcuts work in any keyboard layout: Ctrl Я is Ctrl Z.
 
 ## Inside
 
