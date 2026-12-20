@@ -117,6 +117,19 @@ export function placedImage(img, before) {
   };
 }
 
+/** Strokes and pictures that arrive together, as one change. */
+export function addAll(doc, strokes, images) {
+  const add = () => { doc.strokes.push(...strokes); doc.images.push(...images); };
+  add();
+  return {
+    undo: () => {
+      doc.strokes = doc.strokes.filter((s) => !strokes.includes(s));
+      doc.images = doc.images.filter((m) => !images.includes(m));
+    },
+    redo: add,
+  };
+}
+
 export function clearDoc(doc) {
   const { strokes, images } = doc;
   doc.strokes = [];

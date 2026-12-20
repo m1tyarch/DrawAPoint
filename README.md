@@ -9,7 +9,7 @@ A quiet, endless sheet of paper in the browser.
 - Ink that responds: stylus pressure, and with a mouse or finger, speed.
 - Seven pigments that read well on dark paper and on light.
 - Paste or drop a screenshot, then draw over it.
-- Save the drawing as a picture; on a phone, share it straight away.
+- Save the drawing as a picture; on a phone, share it straight away. The picture carries the drawing: drop it back in, on any device, and it returns as ink you can keep working on.
 - Everything stays in your browser, between visits; works offline and installs as an app.
 
 ## Hands

@@ -4,7 +4,7 @@ import { createView, toWorld, toScreen, zoomAt, fitBox, MIN_SCALE, MAX_SCALE } f
 import { createHistory } from './history.js';
 import {
   createDoc, newId, addStroke, removeStrokes, addImage, removeImage, placedImage,
-  clearDoc, strokesAt, imageAt, contentBox, shapeOf, imageBox, boxesTouch,
+  clearDoc, strokesAt, imageAt, contentBox, shapeOf, imageBox, boxesTouch, addAll,
 } from './scene.js';
 import { PIGMENTS, colorOf, isPigment } from './pigments.js';
 import { createRenderer, PAPER } from './render.js';
@@ -13,6 +13,7 @@ import { keyOf } from './keys.js';
 import { iconPath } from './icons.js';
 import { durationFor, frameOf } from './motion.js';
 import { samplesLength, straighten } from './ink.js';
+import { withDrawing, drawingIn, packDrawing, unpackDrawing } from './drawing.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -382,6 +383,7 @@ function cornerAt(sx, sy) {
 }
 
 async function receivePicture(file, at) {
+  if (await receiveDrawing(file, at)) return;
   let blob = file;
   let bitmap;
   try {
@@ -410,6 +412,38 @@ async function receivePicture(file, at) {
   renderer.decode(img, () => paint());
   selected = img;
   commit(addImage(doc, img));
+}
+
+// A picture saved here carries its drawing: given back, it returns as ink,
+// set down where it was dropped, and drawn in before the eye.
+async function receiveDrawing(file, at) {
+  let drawing;
+  try {
+    const data = drawingIn(new Uint8Array(await file.arrayBuffer()));
+    drawing = data && await unpackDrawing(data);
+  } catch {
+    return false;
+  }
+  if (!drawing || (!drawing.strokes.length && !drawing.images.length)) return false;
+
+  const c = toWorld(view, ...(at || [innerWidth / 2, innerHeight / 2]));
+  const strokes = drawing.strokes.map((st) => ({
+    id: newId('s'), ...st,
+    pts: st.pts.map((v, i) => (i % 3 === 0 ? v + c.x : i % 3 === 1 ? v + c.y : v)),
+  }));
+  const images = drawing.images.map((m) => ({ id: newId('i'), ...m, x: Math.round(m.x + c.x), y: Math.round(m.y + c.y) }));
+  for (const img of images) renderer.decode(img, () => paint());
+
+  select(null);
+  settle();
+  const before = snapshot();
+  commit(addAll(doc, strokes, images));
+  // Too big for the screen: step back to see all of it; otherwise watch it draw in.
+  const box = contentBox({ strokes, images });
+  const tl = toScreen(view, box.minX, box.minY), br = toScreen(view, box.maxX, box.maxY);
+  if (tl.x < 0 || tl.y < 0 || br.x > innerWidth || br.y > innerHeight) glideTo(fitBox(box, innerWidth, innerHeight));
+  else animate(before);
+  return true;
 }
 
 // Browsers expose a pasted picture either as a file or only as a clipboard item.
@@ -817,8 +851,12 @@ addEventListener('keyup', (e) => {
 // On a phone the picture goes to the share sheet (Photos, messengers);
 // elsewhere it is downloaded.
 async function savePicture() {
-  const blob = await renderer.picture({ doc, theme: prefs.theme });
+  let blob = await renderer.picture({ doc, theme: prefs.theme });
   if (!blob) { notice('Nothing to save yet.'); return; }
+  try {
+    const png = new Uint8Array(await blob.arrayBuffer());
+    blob = new Blob([withDrawing(png, await packDrawing(doc, contentBox(doc)))], { type: 'image/png' });
+  } catch { /* the picture alone still goes */ }
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const name = `drawapoint-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.png`;
