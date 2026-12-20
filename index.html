@@ -27,7 +27,7 @@
       <i class="handle" data-corner="se"></i>
       <i class="handle" data-corner="sw"></i>
       <button type="button" class="selection-remove" id="remove-picture" title="Remove picture (Delete)" aria-label="Remove picture">
-        <svg viewBox="0 0 24 24"><path d="M5 7h14M10 4.5h4M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/></svg>
+        <svg viewBox="0 0 24 24" data-icon="trash"><path d="M5 7h14M10 4.5h4M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/></svg>
       </button>
     </div>
   </main>
@@ -35,13 +35,13 @@
   <nav class="dock" aria-label="Tools">
     <div class="group" role="radiogroup" aria-label="Tool">
       <button type="button" class="tool" data-tool="pen" role="radio" title="Pen (P)" aria-label="Pen">
-        <svg viewBox="0 0 24 24"><path d="M4.5 19.5l1.2-4.6L15.8 4.8a1.9 1.9 0 0 1 2.7 0l.7.7a1.9 1.9 0 0 1 0 2.7L9.1 18.3z"/><path d="M14.3 6.3l3.4 3.4"/></svg>
+        <svg viewBox="0 0 24 24" data-icon="pen"><path d="M4.5 19.5l1.2-4.6L15.8 4.8a1.9 1.9 0 0 1 2.7 0l.7.7a1.9 1.9 0 0 1 0 2.7L9.1 18.3z"/><path d="M14.3 6.3l3.4 3.4"/></svg>
       </button>
       <button type="button" class="tool" data-tool="eraser" role="radio" title="Eraser (E)" aria-label="Eraser">
-        <svg viewBox="0 0 24 24"><path d="M9 19.5h10.5"/><path d="M5.2 14.8l8.4-8.4a2 2 0 0 1 2.8 0l2.4 2.4a2 2 0 0 1 0 2.8l-7.7 7.7H9.6l-4.4-1.7a1.8 1.8 0 0 1 0-2.8z"/><path d="M9.8 10.2l5.6 5.6"/></svg>
+        <svg viewBox="0 0 24 24" data-icon="eraser"><path d="M9 19.5h10.5"/><path d="M5.2 14.8l8.4-8.4a2 2 0 0 1 2.8 0l2.4 2.4a2 2 0 0 1 0 2.8l-7.7 7.7H9.6l-4.4-1.7a1.8 1.8 0 0 1 0-2.8z"/><path d="M9.8 10.2l5.6 5.6"/></svg>
       </button>
       <button type="button" class="tool" data-tool="move" role="radio" title="Move (V) — pictures and the page" aria-label="Move">
-        <svg viewBox="0 0 24 24"><path d="M6.5 4.5l11.5 5.2-5 1.6-2 5.2z"/></svg>
+        <svg viewBox="0 0 24 24" data-icon="move"><path d="M6.5 4.5l11.5 5.2-5 1.6-2 5.2z"/></svg>
       </button>
     </div>
 
@@ -66,10 +66,10 @@
 
     <div class="group">
       <button type="button" class="action" id="undo" title="Undo (Ctrl Z)" aria-label="Undo" disabled>
-        <svg viewBox="0 0 24 24"><path d="M9 6.5L5 10.5l4 4"/><path d="M5.5 10.5H14a4.5 4.5 0 0 1 0 9h-2.5"/></svg>
+        <svg viewBox="0 0 24 24" data-icon="undo"><path d="M9 6.5L5 10.5l4 4"/><path d="M5.5 10.5H14a4.5 4.5 0 0 1 0 9h-2.5"/></svg>
       </button>
       <button type="button" class="action" id="redo" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled>
-        <svg viewBox="0 0 24 24"><path d="M15 6.5l4 4-4 4"/><path d="M18.5 10.5H10a4.5 4.5 0 0 0 0 9h2.5"/></svg>
+        <svg viewBox="0 0 24 24" data-icon="redo"><path d="M15 6.5l4 4-4 4"/><path d="M18.5 10.5H10a4.5 4.5 0 0 0 0 9h2.5"/></svg>
       </button>
     </div>
 
@@ -77,10 +77,10 @@
 
     <div class="group">
       <button type="button" class="action" id="theme" title="Light or dark (T)" aria-label="Switch between light and dark">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path class="fill" d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg>
+        <svg viewBox="0 0 24 24" data-icon="theme"><circle cx="12" cy="12" r="7.5"/><path class="fill" d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg>
       </button>
       <button type="button" class="action" id="clear" title="Clear the page" aria-label="Clear the page">
-        <svg viewBox="0 0 24 24"><path d="M5 7h14M10 4.5h4M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/></svg>
+        <svg viewBox="0 0 24 24" data-icon="trash"><path d="M5 7h14M10 4.5h4M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/></svg>
       </button>
     </div>
   </nav>

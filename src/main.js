@@ -10,6 +10,7 @@ import { PIGMENTS, colorOf, isPigment } from './pigments.js';
 import { createRenderer, PAPER } from './render.js';
 import { openStore } from './store.js';
 import { keyOf } from './keys.js';
+import { iconPath } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -749,6 +750,11 @@ async function start() {
   } catch { /* keep defaults */ }
 
   buildPalette();
+  // The markup carries plain line icons; replace them with ones drawn in ink.
+  for (const svg of document.querySelectorAll('svg[data-icon]')) {
+    svg.innerHTML = `<path d="${iconPath(svg.dataset.icon)}"/>`;
+    svg.classList.add('ink');
+  }
   setTheme(prefs.theme);
   setTool(['pen', 'eraser', 'move'].includes(prefs.tool) ? prefs.tool : 'pen');
   setPigment(prefs.pigment, { takePen: false });
