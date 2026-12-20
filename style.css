@@ -387,6 +387,10 @@ svg.ink { fill: currentColor; stroke: none; }
 }
 .notice.writing #notice-action { animation-duration: 180ms; animation-delay: 240ms; }
 
+/* A mask cuts at the box, and handwriting reaches past its line: give the
+   letters room inside the mask without moving them. */
+#notice-text { padding: 0.3em 0.2em; margin: -0.3em -0.2em; }
+
 @keyframes write {
   from { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
   to { -webkit-mask-position: 0 0; mask-position: 0 0; }
