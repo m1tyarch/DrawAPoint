@@ -539,6 +539,7 @@ function box(img) {
 }
 
 stage.addEventListener('pointerdown', (e) => {
+  getSelection()?.removeAllRanges();
   pointerAt = [e.clientX, e.clientY];
   if (e.pointerType === 'pen') penSeen = true;
   pointers.set(e.pointerId, [e.clientX, e.clientY]);
@@ -758,6 +759,7 @@ addEventListener('keydown', (e) => {
   if (mod && key === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && key === 'y') { e.preventDefault(); redo(); return; }
   if (mod && key === 's') { e.preventDefault(); savePicture(); return; }
+  if (mod && key === 'a') { e.preventDefault(); return; } // nothing here to select
   if (mod && (key === '=' || key === '+')) { e.preventDefault(); zoomBy(1.25); return; }
   if (mod && key === '-') { e.preventDefault(); zoomBy(0.8); return; }
   if (mod || e.altKey) return;
@@ -786,6 +788,12 @@ addEventListener('keydown', (e) => {
     case 't': setTheme(prefs.theme === 'dark' ? 'light' : 'dark'); break;
   }
 });
+
+// The page is paper, not a document: nothing on it is selected or dragged
+// away. A selection left from Cmd A would otherwise make the next stroke drag
+// the whole page out as a picture. Pictures dropped in still land.
+addEventListener('selectstart', (e) => e.preventDefault());
+addEventListener('dragstart', (e) => e.preventDefault());
 
 // The mouse's back and forward buttons undo and redo, instead of leaving the
 // page. Browsers navigate on release, so every event of the click is held back.
