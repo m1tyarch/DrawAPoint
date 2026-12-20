@@ -266,3 +266,215 @@ export function recognize(pts, { overlap = 0 } = {}) {
   const { pts: out, from } = follow(outline, ps, along, overlap);
   return { kind: best.kind, pts: out.map(round), from: from.map(round) };
 }
+
+// --- Arrows ---------------------------------------------------------------
+//
+// An arrow keeps its hand: a curved shaft stays curved, only a nearly
+// straight one is laid straight. The head is what is made clear: its point
+// sits on the end of the shaft, and its two barbs are made alike, as long and
+// as wide as the hand drew them on average, set evenly either side of the
+// shaft's direction.
+
+const SHARP = (110 * Math.PI) / 180; // a turn this sharp is where the shaft ends
+
+/** How far the path turns at b, coming from a and going to c: 0 straight on, π straight back. */
+function turnAt(a, b, c) {
+  return Math.abs(Math.atan2((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)));
+}
+
+/** Indices of the corners of an open path, finer as `fine` falls. */
+function openCorners(ps, size, fine = 0.04) {
+  const keep = new Set([0, ps.length - 1]);
+  const simplify = (i, j) => {
+    let worst = 0, k = -1;
+    for (let m = i + 1; m < j; m++) {
+      const d = segmentDistance(ps[m], ps[i], ps[j]);
+      if (d > worst) { worst = d; k = m; }
+    }
+    if (worst > size * fine) { keep.add(k); simplify(i, k); simplify(k, j); }
+  };
+  simplify(0, ps.length - 1);
+  const idx = [...keep].sort((a, b) => a - b);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let i = 1; i < idx.length - 1; i++) {
+      if (turnAt(ps[idx[i - 1]], ps[idx[i]], ps[idx[i + 1]]) < (30 * Math.PI) / 180) { idx.splice(i, 1); changed = true; break; }
+    }
+  }
+  return idx;
+}
+
+const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
+const side = (dir, t, b) => Math.sign(dir.x * (b.y - t.y) - dir.y * (b.x - t.x));
+
+/**
+ * The barbs made alike: the mean of the drawn lengths and angles, each on the
+ * side it was drawn, either side of `dir` (the way the shaft points at `tip`).
+ */
+function barbs(tip, dir, drawn) {
+  const back = { x: -dir.x, y: -dir.y };
+  const angles = drawn.map((b) => Math.acos(Math.max(-1, Math.min(1, (back.x * (b.x - tip.x) + back.y * (b.y - tip.y)) / (dist(b, tip) || 1)))));
+  const angle = Math.max((15 * Math.PI) / 180, Math.min((75 * Math.PI) / 180, (angles[0] + angles[1]) / 2));
+  const len = (dist(drawn[0], tip) + dist(drawn[1], tip)) / 2;
+  const turned = (t) => ({ x: back.x * Math.cos(t) - back.y * Math.sin(t), y: back.x * Math.sin(t) + back.y * Math.cos(t) });
+  return drawn.map((b) => {
+    const s = side(dir, tip, b);
+    const v = [turned(angle), turned(-angle)].find((w) => side(dir, tip, { x: tip.x + w.x, y: tip.y + w.y }) === s);
+    return { x: tip.x + v.x * len, y: tip.y + v.y * len };
+  });
+}
+
+/** Straight from a to b, every STEP. */
+function segment(a, b) {
+  const n = Math.max(1, Math.ceil(dist(a, b) / STEP));
+  return Array.from({ length: n + 1 }, (_, k) => ({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }));
+}
+
+/**
+ * Lays new lines over the drawn path part by part: each part of the path
+ * (ps from index i to j) becomes `line`, with the hand's pressure and
+ * position at the same part of the way.
+ */
+function assemble(ps, parts) {
+  const pts = [], from = [];
+  parts.forEach(({ i, j, line }, n) => {
+    const hand = ps.slice(i, j + 1);
+    const handAlong = lengths(hand), lineAlong = lengths(line);
+    line.forEach((p, k) => {
+      if (n > 0 && k === 0) return; // shared with the part before
+      const h = hand.length > 1 ? at(hand, handAlong, lineAlong.at(-1) ? lineAlong[k] / lineAlong.at(-1) : 0) : hand[0];
+      pts.push(p.x, p.y, h.p);
+      from.push(h.x, h.y, h.p);
+    });
+  });
+  return { pts: pts.map(round), from: from.map(round) };
+}
+
+/** The shaft: laid straight if it nearly is, else left as drawn. */
+function shaft(ps, iTip) {
+  const s = ps.slice(0, iTip + 1);
+  const chord = dist(s[0], s.at(-1));
+  const off = s.reduce((m, p) => m + segmentDistance(p, s[0], s.at(-1)), 0) / s.length;
+  if (chord > 0 && off / chord < TOLERANCE * 0.6) {
+    const flat = straighten(s.flatMap((p) => [p.x, p.y, p.p]));
+    return points(flat);
+  }
+  return s;
+}
+
+/**
+ * Which way the line points as it reaches its end: a line fitted through its
+ * last stretch, so the hand's tremor does not tip it.
+ */
+function heading(s) {
+  const along = lengths(s);
+  const total = along.at(-1);
+  const from = total - Math.min(total * 0.3, 60);
+  const tail = s.filter((_, i) => along[i] >= from);
+  if (tail.length < 2) return unit(s.at(-1).x - s[0].x, s.at(-1).y - s[0].y);
+  const cx = tail.reduce((m, p) => m + p.x, 0) / tail.length, cy = tail.reduce((m, p) => m + p.y, 0) / tail.length;
+  let xx = 0, yy = 0, xy = 0;
+  for (const p of tail) { xx += (p.x - cx) ** 2; yy += (p.y - cy) ** 2; xy += (p.x - cx) * (p.y - cy); }
+  const t = 0.5 * Math.atan2(2 * xy, xx - yy);
+  const d = { x: Math.cos(t), y: Math.sin(t) };
+  const way = (s.at(-1).x - tail[0].x) * d.x + (s.at(-1).y - tail[0].y) * d.y;
+  return way < 0 ? { x: -d.x, y: -d.y } : d;
+}
+
+/**
+ * An arrow drawn in one stroke: the shaft, then the head, either out to one
+ * barb, back to the point and out to the other, or round a triangle.
+ */
+export function arrow(pts) {
+  const ps = points(pts);
+  if (ps.length < 4) return null;
+  const b = box(ps);
+  const size = Math.hypot(b.maxX - b.minX, b.maxY - b.minY);
+  if (size < 8) return null;
+  // A small head on a long shaft is lost at a coarse look: look closer until it shows.
+  for (const fine of [0.04, 0.02, 0.01]) {
+    const found = arrowAt(ps, size, openCorners(ps, size, fine));
+    if (found) return found;
+  }
+  return null;
+}
+
+function arrowAt(ps, size, idx) {
+  const j = idx.findIndex((k, n) => n > 0 && n < idx.length - 1 && turnAt(ps[idx[n - 1]], ps[k], ps[idx[n + 1]]) > SHARP);
+  if (j < 1) return null;
+  const iTip = idx[j], tip = ps[iTip];
+  const rest = idx.slice(j + 1);
+  const along = lengths(ps);
+  const shaftLen = along[iTip];
+  const headLen = Math.max(...rest.map((k) => dist(ps[k], tip)));
+  if (headLen > shaftLen * 0.6 || headLen < shaftLen * 0.04) return null;
+
+  const body = shaft(ps, iTip);
+  const dir = heading(body);
+  const end = body.at(-1);
+  const near = (k) => dist(ps[k], tip) < headLen * 0.4;
+
+  // Out to a barb, back to the point, out to the other.
+  if (rest.length === 3 && near(rest[1])) {
+    const drawn = [ps[rest[0]], ps[rest[2]]];
+    if (side(dir, tip, drawn[0]) === side(dir, tip, drawn[1])) return null;
+    const [b1, b2] = barbs(end, dir, drawn);
+    return { kind: 'arrow', ...assemble(ps, [
+      { i: 0, j: iTip, line: body },
+      { i: iTip, j: rest[0], line: segment(end, b1) },
+      { i: rest[0], j: rest[1], line: segment(b1, end) },
+      { i: rest[1], j: rest[2], line: segment(end, b2) },
+    ]) };
+  }
+  // Round a triangle: to one barb, across to the other, and back to the point if the hand went there.
+  if (rest.length === 2 || (rest.length === 3 && near(rest[2]))) {
+    const drawn = [ps[rest[0]], ps[rest[1]]];
+    if (side(dir, tip, drawn[0]) === side(dir, tip, drawn[1])) return null;
+    const [b1, b2] = barbs(end, dir, drawn);
+    const parts = [
+      { i: 0, j: iTip, line: body },
+      { i: iTip, j: rest[0], line: segment(end, b1) },
+      { i: rest[0], j: rest[1], line: segment(b1, b2) },
+    ];
+    if (rest.length === 3) parts.push({ i: rest[1], j: rest[2], line: segment(b2, end) });
+    return { kind: 'arrow', ...assemble(ps, parts) };
+  }
+  return null;
+}
+
+/**
+ * A head drawn on its own, as a V whose point is at the end of a line drawn
+ * before. `ends`: the ends of lines already on the page, each { x, y, dir }
+ * with dir the way the line points as it reaches that end.
+ */
+export function arrowHead(pts, ends) {
+  const ps = points(pts);
+  if (ps.length < 3 || !ends.length) return null;
+  const b = box(ps);
+  const size = Math.hypot(b.maxX - b.minX, b.maxY - b.minY);
+  if (size < 8) return null;
+  const idx = openCorners(ps, size);
+  // A V: one corner, open up to 120°, as wide heads are drawn.
+  if (idx.length !== 3 || turnAt(ps[idx[0]], ps[idx[1]], ps[idx[2]]) < (60 * Math.PI) / 180) return null;
+  const tip = ps[idx[1]];
+  const headLen = Math.max(dist(ps[idx[0]], tip), dist(ps[idx[2]], tip));
+  const end = ends.reduce((best, e) => (dist(e, tip) < dist(best, tip) ? e : best));
+  if (dist(end, tip) > Math.max(12, headLen * 0.5)) return null;
+  const drawn = [ps[idx[0]], ps[idx[2]]];
+  if (side(end.dir, end, drawn[0]) === side(end.dir, end, drawn[1])) return null;
+  const [b1, b2] = barbs(end, end.dir, drawn);
+  return { kind: 'arrowhead', ...assemble(ps, [
+    { i: 0, j: idx[1], line: segment(b1, end) },
+    { i: idx[1], j: idx[2], line: segment(end, b2) },
+  ]) };
+}
+
+/** The ends of a stroke's line, as arrowHead wants them. */
+export function lineEnds(pts) {
+  const ps = points(pts);
+  if (ps.length < 2) return [];
+  return [
+    { x: ps.at(-1).x, y: ps.at(-1).y, dir: heading(ps) },
+    { x: ps[0].x, y: ps[0].y, dir: heading([...ps].reverse()) },
+  ];
+}

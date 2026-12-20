@@ -12,7 +12,7 @@ import { openStore } from './store.js';
 import { keyOf } from './keys.js';
 import { iconPath } from './icons.js';
 import { durationFor, frameOf, morphed } from './motion.js';
-import { recognize } from './shapes.js';
+import { recognize, arrow, arrowHead, lineEnds } from './shapes.js';
 import { samplesLength, straighten } from './ink.js';
 import { withDrawing, drawingIn, packDrawing, unpackDrawing } from './drawing.js';
 
@@ -557,7 +557,9 @@ function holdWatch(g, e) {
 function makeTrue(g) {
   if (gesture !== g || g.snap || g.straight) return;
   // A closed shape runs past its start by twice the ink's taper, to hide the join.
-  const shape = recognize(g.path, { overlap: g.stroke.size * 5 });
+  const shape = recognize(g.path, { overlap: g.stroke.size * 5 })
+    || arrow(g.path)
+    || arrowHead(g.path, doc.strokes.slice(-50).flatMap((s) => lineEnds(s.pts))); // a head for a line drawn before
   if (!shape) return;
   const b = contentBox({ strokes: [{ ...g.stroke, pts: shape.pts }], images: [] });
   if (Math.hypot(b.maxX - b.minX, b.maxY - b.minY) * view.scale < 24) return; // a dot is a dot

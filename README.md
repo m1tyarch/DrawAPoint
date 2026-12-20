@@ -23,7 +23,7 @@ A quiet, endless sheet of paper in the browser.
 | Pen · Eraser · Move | P · E · V |
 | Pigments · size | 1–7 · [ ] |
 | Straight line | Hold Shift while drawing |
-| Make a shape true | Hold still at the end of a line, circle, oval, rectangle, triangle or pentagon; Ctrl Z gives your own back |
+| Make a shape true | Hold still at the end of a line, circle, oval, rectangle, triangle, pentagon or arrow; Ctrl Z gives your own back |
 | Undo · redo | Ctrl Z · Ctrl Shift Z · mouse back · forward |
 | Save as a picture | Ctrl S |
 | Light or dark | T |
