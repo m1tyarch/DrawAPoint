@@ -397,7 +397,8 @@ svg.ink { fill: currentColor; stroke: none; }
   to { -webkit-mask-position: 0 0; mask-position: 0 0; }
 }
 
-.notice:not(:has(button:not([hidden]))) { padding-right: 14px; }
+/* Keep the button's 5px of vertical padding even without an action. */
+.notice:not(:has(button:not([hidden]))) { padding: 13px 14px; }
 
 .notice button {
   padding: 5px 10px;
