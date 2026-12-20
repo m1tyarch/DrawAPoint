@@ -667,6 +667,7 @@ addEventListener('keydown', (e) => {
 
   if (mod && key === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && key === 'y') { e.preventDefault(); redo(); return; }
+  if (mod && key === 's') { e.preventDefault(); savePicture(); return; }
   if (mod && (key === '=' || key === '+')) { e.preventDefault(); zoomBy(1.25); return; }
   if (mod && key === '-') { e.preventDefault(); zoomBy(0.8); return; }
   if (mod || e.altKey) return;
@@ -700,6 +701,32 @@ addEventListener('keyup', (e) => {
   if (e.code === 'Space') { e.preventDefault(); spaceHeld = false; updateCursor(); }
 });
 
+// --- Saving a picture -----------------------------------------------------
+
+// On a phone the picture goes to the share sheet (Photos, messengers);
+// elsewhere it is downloaded.
+async function savePicture() {
+  const blob = await renderer.picture({ doc, theme: prefs.theme });
+  if (!blob) { notice('Nothing to save yet.'); return; }
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const name = `drawapoint-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.png`;
+  const file = new File([blob], name, { type: 'image/png' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return; // the person closed the sheet
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
 // --- Notice ---------------------------------------------------------------
 
 let noticeTimer = 0;
@@ -732,6 +759,7 @@ $('brush-toggle').addEventListener('click', () => {
 });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
+$('save').addEventListener('click', savePicture);
 $('theme').addEventListener('click', () => setTheme(prefs.theme === 'dark' ? 'light' : 'dark'));
 $('clear').addEventListener('click', () => {
   if (!doc.strokes.length && !doc.images.length) return;
@@ -783,3 +811,4 @@ async function start() {
 }
 
 start();
+

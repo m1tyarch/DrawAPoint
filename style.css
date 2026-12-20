@@ -297,6 +297,7 @@ svg.ink { fill: currentColor; stroke: none; }
   }
 
   .dock .sep { margin: 0 3px; }
+  .tool, .action, .brush-toggle { width: 34px; }
 }
 
 /* --- Zoom ---------------------------------------------------------------- */

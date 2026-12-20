@@ -36,3 +36,15 @@ export function fitBox(box, w, h, margin = 64) {
   const cy = (box.minY + box.maxY) / 2;
   return { x: w / 2 - cx * scale, y: h / 2 - cy * scale, scale };
 }
+
+/**
+ * The frame for a picture of `box`: the box plus a margin, in world units at
+ * scale 1, and the pixel ratio to render it at. The ratio drops when the
+ * picture would exceed what browsers can hold in one canvas.
+ */
+export function frameFor(box, { margin = 48, ratio = 2, maxSide = 8192, maxPixels = 16_000_000 } = {}) {
+  const w = Math.ceil(box.maxX - box.minX + margin * 2);
+  const h = Math.ceil(box.maxY - box.minY + margin * 2);
+  const fit = Math.min(ratio, maxSide / w, maxSide / h, Math.sqrt(maxPixels / (w * h)));
+  return { w, h, ratio: fit, view: { x: margin - box.minX, y: margin - box.minY, scale: 1 } };
+}

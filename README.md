@@ -9,6 +9,7 @@ A quiet, endless sheet of paper in the browser.
 - Ink that responds: stylus pressure, and with a mouse or finger, speed.
 - Seven pigments that read well on dark paper and on light.
 - Paste or drop a screenshot, then draw over it.
+- Save the drawing as a picture; on a phone, share it straight away.
 - Everything stays in your browser, between visits.
 
 ## Hands
@@ -22,6 +23,7 @@ A quiet, endless sheet of paper in the browser.
 | Pen · Eraser · Move | P · E · V |
 | Pigments · size | 1–7 · [ ] |
 | Undo · redo | Ctrl Z · Ctrl Shift Z |
+| Save as a picture | Ctrl S |
 | Light or dark | T |
 
 Once a stylus is used, a finger moves the page instead of drawing.

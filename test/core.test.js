@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createView, toWorld, toScreen, zoomAt, fitBox, MIN_SCALE, MAX_SCALE } from '../src/view.js';
+import { createView, toWorld, toScreen, zoomAt, fitBox, frameFor, MIN_SCALE, MAX_SCALE } from '../src/view.js';
 import { sampleStroke, traceSamples, samplesHit, radiusFor } from '../src/ink.js';
 import { createHistory } from '../src/history.js';
 import {
@@ -42,6 +42,19 @@ test('fit centres content and never magnifies past 100%', () => {
   near(c.x, 500); near(c.y, 400);
   const big = fitBox({ minX: 0, minY: 0, maxX: 4000, maxY: 1000 }, 1000, 800, 50);
   near(big.scale, 900 / 4000);
+});
+
+test('a saved picture frames the drawing with a margin', () => {
+  const f = frameFor({ minX: 100, minY: -50, maxX: 300, maxY: 50 }, { margin: 40, ratio: 2 });
+  assert.deepEqual([f.w, f.h, f.ratio], [280, 180, 2]);
+  const corner = toScreen(f.view, 100, -50);
+  assert.deepEqual([corner.x, corner.y], [40, 40]);
+});
+
+test('a huge drawing is saved at a lower ratio, never past canvas limits', () => {
+  const f = frameFor({ minX: 0, minY: 0, maxX: 20000, maxY: 3000 }, { margin: 0, ratio: 2 });
+  assert.ok(f.w * f.ratio <= 8192 + 1e-6);
+  assert.ok(f.w * f.h * f.ratio ** 2 <= 16e6 + 1);
 });
 
 // --- ink -----------------------------------------------------------------

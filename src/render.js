@@ -2,7 +2,8 @@
 // `live` holds only the stroke under the hand, so drawing never repaints the page.
 
 import { traceSamples, sampleStroke } from './ink.js';
-import { shapeOf, imageBox, boxesTouch } from './scene.js';
+import { shapeOf, imageBox, boxesTouch, contentBox } from './scene.js';
+import { frameFor } from './view.js';
 import { colorOf } from './pigments.js';
 
 export const PAPER = { dark: '#1b1916', light: '#f1ebe0' };
@@ -34,7 +35,8 @@ export function createRenderer(paperCanvas, liveCanvas) {
     return p;
   }
 
-  function grainOf(theme) {
+  // A square of noise per theme, drawn once; patterns are made per context.
+  function grainOf(ctx, theme) {
     if (!grains[theme]) {
       const c = document.createElement('canvas');
       c.width = c.height = GRAIN;
@@ -47,38 +49,31 @@ export function createRenderer(paperCanvas, liveCanvas) {
         img.data[i + 3] = Math.random() * depth;
       }
       g.putImageData(img, 0, 0);
-      grains[theme] = paper.createPattern(c, 'repeat');
+      grains[theme] = { noise: c, patterns: new WeakMap() };
     }
-    return grains[theme];
+    const { noise, patterns } = grains[theme];
+    if (!patterns.has(ctx)) patterns.set(ctx, ctx.createPattern(noise, 'repeat'));
+    return patterns.get(ctx);
   }
 
-  function visibleBox(view) {
-    return {
-      minX: -view.x / view.scale, minY: -view.y / view.scale,
-      maxX: (width - view.x) / view.scale, maxY: (height - view.y) / view.scale,
-    };
-  }
-
-  function worldTransform(ctx, view) {
-    ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, view.x * dpr, view.y * dpr);
-  }
-
-  /** The page: paper, grain that travels with it, pictures, then ink. */
-  function drawPage({ doc, view, theme, fading }) {
-    const ctx = paper;
+  /** The page into any context `w`×`h` css px at `ratio`: paper, grain that travels with it, pictures, then ink. */
+  function paintPage(ctx, w, h, ratio, { doc, view, theme, fading }) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = PAPER[theme];
-    ctx.fillRect(0, 0, paperCanvas.width, paperCanvas.height);
+    ctx.fillRect(0, 0, w * ratio, h * ratio);
 
     // The grain moves with the page but keeps its own scale, so it stays fine at any zoom.
-    const grain = grainOf(theme);
+    const grain = grainOf(ctx, theme);
     const ox = ((view.x % GRAIN) + GRAIN) % GRAIN, oy = ((view.y % GRAIN) + GRAIN) % GRAIN;
-    grain.setTransform(new DOMMatrix([dpr, 0, 0, dpr, ox * dpr, oy * dpr]));
+    grain.setTransform(new DOMMatrix([ratio, 0, 0, ratio, ox * ratio, oy * ratio]));
     ctx.fillStyle = grain;
-    ctx.fillRect(0, 0, paperCanvas.width, paperCanvas.height);
+    ctx.fillRect(0, 0, w * ratio, h * ratio);
 
-    worldTransform(ctx, view);
-    const seen = visibleBox(view);
+    ctx.setTransform(view.scale * ratio, 0, 0, view.scale * ratio, view.x * ratio, view.y * ratio);
+    const seen = {
+      minX: -view.x / view.scale, minY: -view.y / view.scale,
+      maxX: (w - view.x) / view.scale, maxY: (h - view.y) / view.scale,
+    };
 
     ctx.imageSmoothingQuality = 'high';
     for (const img of doc.images) {
@@ -101,13 +96,29 @@ export function createRenderer(paperCanvas, liveCanvas) {
     ctx.globalAlpha = 1;
   }
 
+  function drawPage(scene) {
+    paintPage(paper, width, height, dpr, scene);
+  }
+
+  /** The whole drawing as a PNG, on its paper, with a margin; null on an empty page. */
+  function picture({ doc, theme }) {
+    const box = contentBox(doc);
+    if (!box) return Promise.resolve(null);
+    const f = frameFor(box, { margin: 48, ratio: Math.max(2, dpr) });
+    const c = document.createElement('canvas');
+    c.width = Math.round(f.w * f.ratio);
+    c.height = Math.round(f.h * f.ratio);
+    paintPage(c.getContext('2d'), f.w, f.h, f.ratio, { doc, view: f.view, theme });
+    return new Promise((resolve) => c.toBlob(resolve, 'image/png'));
+  }
+
   /** The stroke being drawn: its end is not tapered yet, the hand is still there. */
   function drawLive({ stroke, view, theme }) {
     const ctx = live;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
     if (!stroke) return;
-    worldTransform(ctx, view);
+    ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, view.x * dpr, view.y * dpr);
     ctx.beginPath();
     traceSamples(ctx, sampleStroke(stroke.pts, stroke.size, { pen: stroke.pen, done: false }));
     ctx.fillStyle = colorOf(stroke.pigment, theme);
@@ -126,5 +137,5 @@ export function createRenderer(paperCanvas, liveCanvas) {
     }
   }
 
-  return { resize, drawPage, drawLive, decode };
+  return { resize, drawPage, drawLive, decode, picture };
 }
