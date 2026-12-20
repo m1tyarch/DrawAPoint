@@ -9,7 +9,7 @@ const SHELL = [
   'style.css',
   'favicon.svg',
   'manifest.webmanifest',
-  'fonts/sue-ellen-francisco-digits.woff2',
+  'fonts/sue-ellen-francisco-latin.woff2',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/maskable-192.png',

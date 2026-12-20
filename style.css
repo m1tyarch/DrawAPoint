@@ -16,7 +16,7 @@
 
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --quick: 140ms;
-  --font: system-ui, -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+  --font: "Sue Ellen Francisco", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   color-scheme: dark;
 }
@@ -37,12 +37,11 @@
   color-scheme: light;
 }
 
-/* The zoom figure is written by hand. Only digits and % are kept: 3 KB. */
+/* Every word the page shows is written by hand. Latin only: 15 KB. */
 @font-face {
   font-family: "Sue Ellen Francisco";
-  src: url("fonts/sue-ellen-francisco-digits.woff2") format("woff2");
+  src: url("fonts/sue-ellen-francisco-latin.woff2") format("woff2");
   font-display: block;
-  unicode-range: U+25, U+30-39;
 }
 
 * { box-sizing: border-box; }
@@ -325,7 +324,6 @@ svg.ink { fill: currentColor; stroke: none; }
   height: 32px;
   padding: 0 10px;
   border-radius: 10px;
-  font-family: "Sue Ellen Francisco", var(--font);
   font-size: 22px;
   line-height: 1;
   letter-spacing: 0.04em;
@@ -355,6 +353,9 @@ svg.ink { fill: currentColor; stroke: none; }
   backdrop-filter: blur(22px) saturate(1.4);
   -webkit-backdrop-filter: blur(22px) saturate(1.4);
   white-space: nowrap;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: 0.03em;
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 6px);
@@ -373,7 +374,6 @@ svg.ink { fill: currentColor; stroke: none; }
 .notice button {
   padding: 5px 10px;
   border-radius: 8px;
-  font-weight: 600;
   color: var(--mark);
 }
 
