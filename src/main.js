@@ -181,21 +181,28 @@ function settle() {
 
 function commit(entry) {
   history.push(entry);
+  staleUndo();
   changed();
+}
+
+// A notice's Undo means the change it names; once anything else changes, it
+// would undo the wrong thing, so it goes.
+function staleUndo() {
+  if (!$('notice-action').hidden) $('notice').classList.remove('shown');
 }
 
 function undo() {
   cancelGesture();
   settle();
   const before = snapshot();
-  if (history.undo()) { keepSelectionValid(); animate(before); changed(); }
+  if (history.undo()) { keepSelectionValid(); staleUndo(); animate(before); changed(); }
 }
 
 function redo() {
   cancelGesture();
   settle();
   const before = snapshot();
-  if (history.redo()) { keepSelectionValid(); animate(before); changed(); }
+  if (history.redo()) { keepSelectionValid(); staleUndo(); animate(before); changed(); }
 }
 
 function updateHistoryButtons() {
