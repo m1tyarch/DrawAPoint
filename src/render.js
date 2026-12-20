@@ -132,7 +132,9 @@ export function createRenderer(paperCanvas, liveCanvas) {
         continue;
       }
       ctx.beginPath();
-      traceSamples(ctx, samplesPrefix(shapeOf(m.stroke).samples, m.fraction));
+      traceSamples(ctx, m.pts
+        ? sampleStroke(m.pts, m.stroke.size, { pen: m.stroke.pen })
+        : samplesPrefix(shapeOf(m.stroke).samples, m.fraction));
       ctx.fillStyle = colorOf(m.stroke.pigment, theme);
       ctx.fill();
     }

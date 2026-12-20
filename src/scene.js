@@ -117,6 +117,13 @@ export function placedImage(img, before) {
   };
 }
 
+/** One stroke in place of another, where it lay. */
+export function replaceStroke(doc, before, after) {
+  const swap = (a, b) => { const i = doc.strokes.indexOf(a); if (i !== -1) doc.strokes[i] = b; };
+  swap(before, after);
+  return { undo: () => swap(after, before), redo: () => swap(before, after) };
+}
+
 /** Strokes and pictures that arrive together, as one change. */
 export function addAll(doc, strokes, images) {
   const add = () => { doc.strokes.push(...strokes); doc.images.push(...images); };

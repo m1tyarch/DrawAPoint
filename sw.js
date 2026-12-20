@@ -26,6 +26,7 @@ const SHELL = [
   'src/pigments.js',
   'src/render.js',
   'src/scene.js',
+  'src/shapes.js',
   'src/store.js',
   'src/view.js',
 ];

@@ -17,14 +17,14 @@ export function createHistory(limit = 500) {
       if (!entry) return false;
       entry.undo();
       future.push(entry);
-      return true;
+      return entry;
     },
     redo() {
       const entry = future.pop();
       if (!entry) return false;
       entry.redo();
       past.push(entry);
-      return true;
+      return entry;
     },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },

@@ -4,14 +4,15 @@ import { createView, toWorld, toScreen, zoomAt, fitBox, MIN_SCALE, MAX_SCALE } f
 import { createHistory } from './history.js';
 import {
   createDoc, newId, addStroke, removeStrokes, addImage, removeImage, placedImage,
-  clearDoc, strokesAt, imageAt, contentBox, shapeOf, imageBox, boxesTouch, addAll,
+  clearDoc, strokesAt, imageAt, contentBox, shapeOf, imageBox, boxesTouch, addAll, replaceStroke,
 } from './scene.js';
 import { PIGMENTS, colorOf, isPigment } from './pigments.js';
 import { createRenderer, PAPER } from './render.js';
 import { openStore } from './store.js';
 import { keyOf } from './keys.js';
 import { iconPath } from './icons.js';
-import { durationFor, frameOf } from './motion.js';
+import { durationFor, frameOf, morphed } from './motion.js';
+import { recognize } from './shapes.js';
 import { samplesLength, straighten } from './ink.js';
 import { withDrawing, drawingIn, packDrawing, unpackDrawing } from './drawing.js';
 
@@ -64,7 +65,7 @@ function draw() {
     liveDirty = true;
   }
   if (pageDirty) {
-    const hidden = new Set(moving.filter((m) => m.dir === 'in').map((m) => m.item));
+    const hidden = new Set(moving.filter((m) => m.dir === 'in' || m.kind === 'morph').map((m) => m.item));
     renderer.drawPage({ doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null, hidden });
     placeSelection();
     zoomButton.textContent = `${Math.round(view.scale * 100)}%`;
@@ -195,14 +196,26 @@ function undo() {
   cancelGesture();
   settle();
   const before = snapshot();
-  if (history.undo()) { keepSelectionValid(); staleUndo(); animate(before); changed(); }
+  const entry = history.undo();
+  if (!entry) return;
+  keepSelectionValid();
+  staleUndo();
+  if (entry.morph) morph(entry.morph.raw, entry.morph.to, entry.morph.from);
+  else animate(before);
+  changed();
 }
 
 function redo() {
   cancelGesture();
   settle();
   const before = snapshot();
-  if (history.redo()) { keepSelectionValid(); staleUndo(); animate(before); changed(); }
+  const entry = history.redo();
+  if (!entry) return;
+  keepSelectionValid();
+  staleUndo();
+  if (entry.morph) morph(entry.morph.shaped, entry.morph.from, entry.morph.to);
+  else animate(before);
+  changed();
 }
 
 function updateHistoryButtons() {
@@ -506,6 +519,7 @@ function pressureOf(e, prev) {
 function addPoint(g, e) {
   const p = pressureOf(e, g.last);
   const w = toWorld(view, e.clientX, e.clientY);
+  holdWatch(g, e);
   if (g.last) {
     // Ignore jitter smaller than a screen pixel; it only adds noise.
     if (Math.hypot(e.clientX - g.last.sx, e.clientY - g.last.sy) < 1) return;
@@ -519,11 +533,51 @@ function addPoint(g, e) {
 // Holding Shift lays the line straight, from where it began to the hand; let
 // go of Shift and it follows the hand again. The path is kept either way.
 function shapeLine(g) {
+  if (g.snap) return; // made true already: it stays so
   g.stroke.pts = g.straight ? straighten(g.path).map((v, i) => round(v, i % 3 === 2 ? 1000 : 100)) : g.path;
 }
 
 function round(v, k) {
   return Math.round(v * k) / k;
+}
+
+// Like Apple Notes: draw a shape and hold still at the end, and it is made
+// true; it flows from the hand's line into its own. Undo gives the hand's
+// line back.
+const HOLD_MS = 500;
+const HOLD_SLOP = 4; // screen px the hand may drift and still be holding
+
+function holdWatch(g, e) {
+  if (g.anchor && Math.hypot(e.clientX - g.anchor[0], e.clientY - g.anchor[1]) <= HOLD_SLOP) return;
+  g.anchor = [e.clientX, e.clientY];
+  clearTimeout(g.hold);
+  g.hold = setTimeout(() => makeTrue(g), HOLD_MS);
+}
+
+function makeTrue(g) {
+  if (gesture !== g || g.snap || g.straight) return;
+  // A closed shape runs past its start by twice the ink's taper, to hide the join.
+  const shape = recognize(g.path, { overlap: g.stroke.size * 5 });
+  if (!shape) return;
+  const b = contentBox({ strokes: [{ ...g.stroke, pts: shape.pts }], images: [] });
+  if (Math.hypot(b.maxX - b.minX, b.maxY - b.minY) * view.scale < 24) return; // a dot is a dot
+  g.snap = { raw: g.path.slice(), from: shape.from, pts: shape.pts };
+  const start = performance.now();
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const step = (now) => {
+    const t = reduce ? 1 : Math.min(1, (now - start) / 180);
+    g.stroke.pts = t < 1 ? morphed(shape.from, shape.pts, 1 - (1 - t) ** 3) : shape.pts;
+    paint({ page: false, live: true });
+    if (t < 1 && gesture === g) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/** The flow between a shape made true and the hand's line, for undo and redo. */
+function morph(item, from, to) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  moving = [{ item, kind: 'morph', from, to, start: performance.now(), duration: 180 }];
+  paint({ live: true });
 }
 
 // Sweep the whole way from the last position: a quick flick can travel far
@@ -712,7 +766,18 @@ function finish(e) {
   switch (g.kind) {
     case 'draw':
       paint({ page: false, live: true });
-      if (g.stroke.pts.length) commit(addStroke(doc, g.stroke));
+      clearTimeout(g.hold);
+      if (g.snap) {
+        // Two steps: the hand's line, then the shape made true; undo walks back through both.
+        const raw = { ...g.stroke, id: newId('s'), pts: g.snap.raw };
+        const shaped = { ...g.stroke, pts: g.snap.pts };
+        commit(addStroke(doc, raw));
+        const entry = replaceStroke(doc, raw, shaped);
+        entry.morph = { raw, shaped, from: g.snap.from, to: g.snap.pts };
+        commit(entry);
+      } else if (g.stroke.pts.length) {
+        commit(addStroke(doc, g.stroke));
+      }
       break;
     case 'erase':
       if (g.marked.size) {
@@ -786,7 +851,7 @@ stage.addEventListener('gesturechange', (e) => {
 // --- Keyboard -------------------------------------------------------------
 
 function shiftChanged(e) {
-  if (gesture?.kind !== 'draw' || gesture.straight === e.shiftKey) return;
+  if (gesture?.kind !== 'draw' || gesture.snap || gesture.straight === e.shiftKey) return;
   gesture.straight = e.shiftKey;
   shapeLine(gesture);
   paint({ page: false, live: true });
