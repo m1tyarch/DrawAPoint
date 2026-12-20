@@ -35,12 +35,13 @@
   <main class="stage" id="stage">
     <canvas id="paper"></canvas>
     <canvas id="live"></canvas>
+    <span id="point" aria-hidden="true"></span>
     <div class="selection" id="selection" hidden>
       <i class="handle" data-corner="nw"></i>
       <i class="handle" data-corner="ne"></i>
       <i class="handle" data-corner="se"></i>
       <i class="handle" data-corner="sw"></i>
-      <button type="button" class="selection-remove" id="remove-picture" title="Remove picture (Delete)" aria-label="Remove picture">
+      <button type="button" class="selection-remove" id="remove-picture" data-tip="Remove picture (Delete)" aria-label="Remove picture">
         <svg viewBox="0 0 24 24" data-icon="trash"><path d="M5 7h14M10 4.5h4M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/></svg>
       </button>
     </div>
@@ -48,13 +49,13 @@
 
   <nav class="dock" aria-label="Tools">
     <div class="group" role="radiogroup" aria-label="Tool">
-      <button type="button" class="tool" data-tool="pen" role="radio" title="Pen (P)" aria-label="Pen">
+      <button type="button" class="tool" data-tool="pen" role="radio" data-tip="Pen (P)" aria-label="Pen">
         <svg viewBox="0 0 24 24" data-icon="pen"><path d="M4.5 19.5l1.2-4.6L15.8 4.8a1.9 1.9 0 0 1 2.7 0l.7.7a1.9 1.9 0 0 1 0 2.7L9.1 18.3z"/><path d="M14.3 6.3l3.4 3.4"/></svg>
       </button>
-      <button type="button" class="tool" data-tool="eraser" role="radio" title="Eraser (E)" aria-label="Eraser">
+      <button type="button" class="tool" data-tool="eraser" role="radio" data-tip="Eraser (E)" aria-label="Eraser">
         <svg viewBox="0 0 24 24" data-icon="eraser"><path d="M9 19.5h10.5"/><path d="M5.2 14.8l8.4-8.4a2 2 0 0 1 2.8 0l2.4 2.4a2 2 0 0 1 0 2.8l-7.7 7.7H9.6l-4.4-1.7a1.8 1.8 0 0 1 0-2.8z"/><path d="M9.8 10.2l5.6 5.6"/></svg>
       </button>
-      <button type="button" class="tool" data-tool="move" role="radio" title="Move (V) — pictures and the page" aria-label="Move">
+      <button type="button" class="tool" data-tool="move" role="radio" data-tip="Move (V) — pictures and the page" aria-label="Move">
         <svg viewBox="0 0 24 24" data-icon="move"><path d="M6.5 4.5l11.5 5.2-5 1.6-2 5.2z"/></svg>
       </button>
     </div>
@@ -62,16 +63,16 @@
     <span class="sep"></span>
 
     <div class="brush" id="brush">
-      <button type="button" class="brush-toggle" id="brush-toggle" title="Pigment and size" aria-label="Pigment and size" aria-expanded="false">
+      <button type="button" class="brush-toggle" id="brush-toggle" data-tip="Pigment and size" aria-label="Pigment and size" aria-expanded="false">
         <span class="swatch"></span>
       </button>
       <div class="brush-panel">
         <div class="group" id="pigments" role="radiogroup" aria-label="Pigment"></div>
         <span class="sep"></span>
         <div class="group" role="radiogroup" aria-label="Size">
-          <button type="button" class="size" data-size="3" role="radio" title="Fine ([ and ])" aria-label="Fine"><i style="--d:4px"></i></button>
-          <button type="button" class="size" data-size="8" role="radio" title="Medium ([ and ])" aria-label="Medium"><i style="--d:8px"></i></button>
-          <button type="button" class="size" data-size="18" role="radio" title="Broad ([ and ])" aria-label="Broad"><i style="--d:13px"></i></button>
+          <button type="button" class="size" data-size="3" role="radio" data-tip="Fine ([ and ])" aria-label="Fine"><i style="--d:4px"></i></button>
+          <button type="button" class="size" data-size="8" role="radio" data-tip="Medium ([ and ])" aria-label="Medium"><i style="--d:8px"></i></button>
+          <button type="button" class="size" data-size="18" role="radio" data-tip="Broad ([ and ])" aria-label="Broad"><i style="--d:13px"></i></button>
         </div>
       </div>
     </div>
@@ -79,10 +80,10 @@
     <span class="sep"></span>
 
     <div class="group">
-      <button type="button" class="action" id="undo" title="Undo (Ctrl Z)" aria-label="Undo" disabled>
+      <button type="button" class="action" id="undo" data-tip="Undo (Ctrl Z)" aria-label="Undo" disabled>
         <svg viewBox="0 0 24 24" data-icon="undo"><path d="M9 6.5L5 10.5l4 4"/><path d="M5.5 10.5H14a4.5 4.5 0 0 1 0 9h-2.5"/></svg>
       </button>
-      <button type="button" class="action" id="redo" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled>
+      <button type="button" class="action" id="redo" data-tip="Redo (Ctrl Shift Z)" aria-label="Redo" disabled>
         <svg viewBox="0 0 24 24" data-icon="redo"><path d="M15 6.5l4 4-4 4"/><path d="M18.5 10.5H10a4.5 4.5 0 0 0 0 9h2.5"/></svg>
       </button>
     </div>
@@ -90,20 +91,21 @@
     <span class="sep"></span>
 
     <div class="group">
-      <button type="button" class="action" id="save" title="Save as a picture (Ctrl S)" aria-label="Save the drawing as a picture">
+      <button type="button" class="action" id="save" data-tip="Save as a picture (Ctrl S)" aria-label="Save the drawing as a picture">
         <svg viewBox="0 0 24 24" data-icon="save"><path d="M12 4.5v10M8 11l4 4 4-4M5 14.5V19h14v-4.5"/></svg>
       </button>
-      <button type="button" class="action" id="theme" title="Light or dark (T)" aria-label="Switch between light and dark">
+      <button type="button" class="action" id="theme" data-tip="Light or dark (T)" aria-label="Switch between light and dark">
         <svg viewBox="0 0 24 24" data-icon="theme"><circle cx="12" cy="12" r="7.5"/><path class="fill" d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg>
       </button>
-      <button type="button" class="action" id="clear" title="Clear the page" aria-label="Clear the page">
+      <button type="button" class="action" id="clear" data-tip="Clear the page" aria-label="Clear the page">
         <svg viewBox="0 0 24 24" data-icon="trash"><path d="M5 7h14M10 4.5h4M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/></svg>
       </button>
     </div>
   </nav>
 
-  <button type="button" class="zoom" id="zoom" title="Back to 100% (0) · Fit the drawing (Shift 1)">100%</button>
+  <button type="button" class="zoom" id="zoom" data-tip="Back to 100% (0) · Fit the drawing (Shift 1) · Hide tools (H)">100%</button>
 
+  <div id="tooltip" role="tooltip"></div>
   <div class="notice" id="notice" role="status" aria-live="polite">
     <span id="notice-text"></span>
     <button type="button" id="notice-action" hidden></button>

@@ -25,6 +25,19 @@ export function createRenderer(paperCanvas, liveCanvas) {
     }
   }
 
+  // A faint deposit along the existing outline. Skip subpixel edges at low zoom.
+  function ink(ctx, stroke, theme, scale, path) {
+    ctx.fillStyle = colorOf(stroke.pigment, theme);
+    if (path) ctx.fill(path);
+    else ctx.fill();
+    if (stroke.size * scale < 4) return;
+    ctx.strokeStyle = 'rgba(24, 12, 4, 0.045)';
+    ctx.lineWidth = Math.min(stroke.size * 0.15, 1.6 / scale);
+    ctx.lineJoin = 'round';
+    if (path) ctx.stroke(path);
+    else ctx.stroke();
+  }
+
   function pathOf(stroke) {
     let p = paths.get(stroke);
     if (!p) {
@@ -90,8 +103,7 @@ export function createRenderer(paperCanvas, liveCanvas) {
     for (const s of doc.strokes) {
       if (hidden?.has(s) || !boxesTouch(seen, shapeOf(s).box)) continue;
       ctx.globalAlpha = fading && fading.has(s) ? 0.22 : 1;
-      ctx.fillStyle = colorOf(s.pigment, theme);
-      ctx.fill(pathOf(s));
+      ink(ctx, s, theme, view.scale, pathOf(s));
     }
     ctx.globalAlpha = 1;
   }
@@ -135,16 +147,14 @@ export function createRenderer(paperCanvas, liveCanvas) {
       traceSamples(ctx, m.pts
         ? sampleStroke(m.pts, m.stroke.size, { pen: m.stroke.pen })
         : samplesPrefix(shapeOf(m.stroke).samples, m.fraction));
-      ctx.fillStyle = colorOf(m.stroke.pigment, theme);
-      ctx.fill();
+      ink(ctx, m.stroke, theme, view.scale);
     }
     ctx.globalAlpha = 1;
 
     if (stroke) {
       ctx.beginPath();
       traceSamples(ctx, sampleStroke(stroke.pts, stroke.size, { pen: stroke.pen, done: false }));
-      ctx.fillStyle = colorOf(stroke.pigment, theme);
-      ctx.fill();
+      ink(ctx, stroke, theme, view.scale);
     }
   }
 

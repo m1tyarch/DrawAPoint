@@ -105,6 +105,25 @@ svg.ink { fill: currentColor; stroke: none; }
   display: block;
 }
 
+#point {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 48% 52% 46% 54%;
+  background: var(--fg);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(1.25);
+  transition: opacity 400ms ease, transform 400ms ease;
+}
+
+#point.visible {
+  opacity: 0.42;
+  transform: translate(-50%, -50%);
+}
+
 .stage.dropping::after {
   content: "";
   position: absolute;
@@ -165,7 +184,13 @@ svg.ink { fill: currentColor; stroke: none; }
 
 /* --- Dock ---------------------------------------------------------------- */
 
+.paper-only .dock, .paper-only .zoom, .paper-only .notice.shown {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .dock {
+  transition: opacity var(--quick) var(--ease);
   position: fixed;
   left: 50%;
   bottom: max(16px, env(safe-area-inset-bottom));
@@ -328,7 +353,8 @@ svg.ink { fill: currentColor; stroke: none; }
   line-height: 1;
   letter-spacing: 0.04em;
   color: var(--fg-dim);
-  transition: color var(--quick) var(--ease), background-color var(--quick) var(--ease);
+  transition: color var(--quick) var(--ease), background-color var(--quick) var(--ease),
+    opacity var(--quick) var(--ease);
   z-index: 10;
 }
 
@@ -338,6 +364,31 @@ svg.ink { fill: currentColor; stroke: none; }
 
 /* --- Notice -------------------------------------------------------------- */
 
+.notice, #tooltip {
+  border-radius: 12px;
+  background: var(--chrome);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+}
+
+#tooltip {
+  position: fixed;
+  max-width: calc(100vw - 16px);
+  overflow-wrap: anywhere;
+  padding: 10px 14px;
+  font-size: 20px;
+  line-height: 1.2;
+  letter-spacing: 0.03em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--quick) var(--ease);
+  z-index: 12;
+}
+
+#tooltip.shown { opacity: 1; }
+
 .notice {
   position: fixed;
   left: 50%;
@@ -346,12 +397,6 @@ svg.ink { fill: currentColor; stroke: none; }
   align-items: center;
   gap: 12px;
   padding: 8px 8px 8px 14px;
-  border-radius: 12px;
-  background: var(--chrome);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(22px) saturate(1.4);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
   white-space: nowrap;
   font-size: 20px;
   line-height: 1;

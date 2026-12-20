@@ -34,6 +34,7 @@ let doc = createDoc();
 let view = createView();
 let history = createHistory();
 let selected = null;   // the picture being arranged
+let loaded = false;
 let gesture = null;    // what the pointer is doing right now
 let penSeen = false;   // once a stylus is used, fingers move the page instead of drawing
 let spaceHeld = false;
@@ -65,6 +66,8 @@ function draw() {
     liveDirty = true;
   }
   if (pageDirty) {
+    const empty = !doc.strokes.length && !doc.images.length;
+    $('point').classList.toggle('visible', loaded && empty && gesture?.kind !== 'draw');
     const hidden = new Set(moving.filter((m) => m.dir === 'in' || m.kind === 'morph').map((m) => m.item));
     renderer.drawPage({ doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null, hidden });
     placeSelection();
@@ -233,7 +236,7 @@ function buildPalette() {
     b.className = 'pigment';
     b.dataset.pigment = p.id;
     b.setAttribute('role', 'radio');
-    b.title = `${p.name} (${i + 1})`;
+    b.dataset.tip = `${p.name} (${i + 1})`;
     b.setAttribute('aria-label', p.name);
     b.addEventListener('click', () => { setPigment(p.id); brush.classList.remove('open'); });
     wells.append(b);
@@ -541,9 +544,29 @@ function round(v, k) {
   return Math.round(v * k) / k;
 }
 
+function oneTimeHint(name, text) {
+  const key = 'drawapoint.hint.' + name;
+  let seen = false;
+  try { seen = localStorage.getItem(key) === '1'; } catch { /* session only */ }
+  function remember() {
+    if (seen) return;
+    seen = true;
+    try { localStorage.setItem(key, '1'); } catch { /* session only */ }
+  }
+  return {
+    remember,
+    showWhen(matches) {
+      if (seen || dock.inert || !matches() || $('notice').classList.contains('shown')) return;
+      remember();
+      notice(text, { hint: true });
+    },
+  };
+}
+
 // Like Apple Notes: draw a shape and hold still at the end, and it is made
 // true; it flows from the hand's line into its own. Undo gives the hand's
 // line back.
+const holdHint = oneTimeHint('hold', 'Hold at the end to make it true');
 const HOLD_MS = 500;
 const HOLD_SLOP = 4; // screen px the hand may drift and still be holding
 
@@ -563,6 +586,7 @@ function makeTrue(g) {
   if (!shape) return;
   const b = contentBox({ strokes: [{ ...g.stroke, pts: shape.pts }], images: [] });
   if (Math.hypot(b.maxX - b.minX, b.maxY - b.minY) * view.scale < 24) return; // a dot is a dot
+  holdHint.remember();
   g.snap = { raw: g.path.slice(), from: shape.from, pts: shape.pts };
   const start = performance.now();
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -646,6 +670,9 @@ stage.addEventListener('pointerdown', (e) => {
 
   // A second finger means the page is being moved, not drawn on.
   if (e.pointerType === 'touch' && pointers.size === 2) {
+    if (dock.inert && [...pointers.values()].every(([, y]) => y >= innerHeight - 64)) {
+      setPaperOnly(false);
+    }
     cancelGesture();
     gesture = startPinch();
     updateCursor();
@@ -655,7 +682,12 @@ stage.addEventListener('pointerdown', (e) => {
 
   gesture = begin(e);
   if (!gesture) return;
-  if (gesture.kind === 'draw') { addPoint(gesture, e); paint({ page: false, live: true }); }
+  if (gesture.kind === 'draw') {
+    $('point').classList.remove('visible');
+    if ($('notice').classList.contains('hint')) $('notice').classList.remove('shown');
+    addPoint(gesture, e);
+    paint({ page: false, live: true });
+  }
   if (gesture.kind === 'erase') eraseAt(e);
   updateCursor();
 });
@@ -663,6 +695,9 @@ stage.addEventListener('pointerdown', (e) => {
 stage.addEventListener('pointermove', (e) => {
   pointerAt = [e.clientX, e.clientY];
   if (!pointers.has(e.pointerId)) {
+    if (dock.inert && !gesture && !e.buttons && e.pointerType === 'mouse' && e.clientY >= innerHeight - 12) {
+      setPaperOnly(false);
+    }
     if (prefs.tool === 'move' || selected) hoverCursor(e);
     return;
   }
@@ -779,6 +814,7 @@ function finish(e) {
         commit(entry);
       } else if (g.stroke.pts.length) {
         commit(addStroke(doc, g.stroke));
+        if (!g.straight) holdHint.showWhen(() => recognize(g.path)?.kind === 'circle');
       }
       break;
     case 'erase':
@@ -893,6 +929,7 @@ addEventListener('keydown', (e) => {
     case 'v': setTool('move'); break;
     case '[': stepSize(-1); break;
     case ']': stepSize(1); break;
+    case 'h': setPaperOnly(!dock.inert); break;
     case 't': setTheme(prefs.theme === 'dark' ? 'light' : 'dark'); break;
   }
 });
@@ -953,7 +990,7 @@ async function savePicture() {
 // --- Notice ---------------------------------------------------------------
 
 let noticeTimer = 0;
-function notice(text, { action, onAction, stay = false } = {}) {
+function notice(text, { action, onAction, stay = false, hint = false } = {}) {
   const box = $('notice');
   const button = $('notice-action');
   $('notice-text').textContent = text;
@@ -963,16 +1000,73 @@ function notice(text, { action, onAction, stay = false } = {}) {
   button.onclick = () => { hide(); onAction?.(); };
   box.classList.remove('writing');
   void box.offsetWidth; // restart the writing, also when one notice replaces another
-  box.classList.add('shown', 'writing');
+  box.classList.toggle('hint', hint);
+  box.classList.add('shown');
+  if (!hint) box.classList.add('writing');
   clearTimeout(noticeTimer);
   if (!stay) noticeTimer = setTimeout(hide, action ? 5000 : 3000);
 }
 
+// --- Tooltips -------------------------------------------------------------
+
+const tooltip = $('tooltip');
+let tipTimer;
+function hideTip() {
+  clearTimeout(tipTimer);
+  tooltip.classList.remove('shown');
+}
+
+function showTip(button) {
+  hideTip();
+  tipTimer = setTimeout(() => {
+    if (!button.getClientRects().length) return;
+    tooltip.style.left = '8px';
+    tooltip.textContent = button.dataset.tip;
+    const rect = button.getBoundingClientRect();
+    const x = rect.left + (rect.width - tooltip.offsetWidth) / 2;
+    const above = rect.top - tooltip.offsetHeight - 16;
+    const y = above >= 8 ? above : rect.bottom + 12;
+    tooltip.style.left = Math.max(8, Math.min(x, innerWidth - tooltip.offsetWidth - 8)) + 'px';
+    tooltip.style.top = Math.max(8, Math.min(y, innerHeight - tooltip.offsetHeight - 8)) + 'px';
+    tooltip.classList.add('shown');
+  }, 400);
+}
+
+function bindTips() {
+  if (!matchMedia('(any-hover: hover)').matches && navigator.maxTouchPoints > 0) return;
+  for (const button of document.querySelectorAll('[data-tip]')) {
+    button.addEventListener('pointerenter', e => {
+      if (e.pointerType === 'mouse' && !e.buttons) showTip(button);
+    });
+    button.addEventListener('focus', () => {
+      if (button.matches(':focus-visible')) showTip(button);
+    });
+    button.addEventListener('pointerleave', hideTip);
+    button.addEventListener('blur', hideTip);
+  }
+  addEventListener('pointerdown', hideTip, true);
+  addEventListener('keydown', hideTip, true);
+  addEventListener('resize', hideTip);
+  addEventListener('blur', hideTip);
+}
+
 // --- Dock -----------------------------------------------------------------
+
+const dock = document.querySelector('.dock');
+
+function setPaperOnly(hidden) {
+  hideTip();
+  brush.classList.remove('open');
+  $('brush-toggle').setAttribute('aria-expanded', 'false');
+  dock.inert = hidden;
+  zoomButton.inert = hidden;
+  $('notice').inert = hidden;
+  document.body.classList.toggle('paper-only', hidden);
+}
 
 // Like a toolbar on the Mac, the controls don't take focus from a click: a
 // focused button would be pressed again by the Space held to move the page.
-for (const el of [document.querySelector('.dock'), zoomButton, $('notice'), selectionFrame]) {
+for (const el of [dock, zoomButton, $('notice'), selectionFrame]) {
   el.addEventListener('mousedown', (e) => e.preventDefault());
 }
 
@@ -1006,6 +1100,7 @@ async function start() {
   } catch { /* keep defaults */ }
 
   buildPalette();
+  bindTips();
   // The markup carries plain line icons; replace them with ones drawn in ink.
   for (const svg of document.querySelectorAll('svg[data-icon]')) {
     svg.innerHTML = `<path d="${iconPath(svg.dataset.icon)}"/>`;
@@ -1032,6 +1127,7 @@ async function start() {
     store = null;
     notice('This browser won’t keep the drawing between visits.', { stay: true });
   }
+  loaded = true;
   history = createHistory();
   updateHistoryButtons();
   updateCursor();

@@ -27,6 +27,7 @@ A quiet, endless sheet of paper in the browser.
 | Undo · redo | Ctrl Z · Ctrl Shift Z · mouse back · forward |
 | Save as a picture | Ctrl S |
 | Light or dark | T |
+| Hide or show tools | H · move the pointer to the bottom edge or touch it with two fingers to bring them back |
 
 Once a stylus is used, a finger moves the page instead of drawing.
 Shortcuts work in any keyboard layout: Ctrl Я is Ctrl Z.
@@ -50,3 +51,6 @@ Run locally with any static server (modules don't load from `file://`):
 python3 -m http.server
 node --test test/
 ```
+
+Run the browser checks with `sh test/browser/run.sh` (Node.js 22.4+ and Firefox on PATH).
+The script starts a loopback server and headless Firefox with a fresh, disposable profile.
