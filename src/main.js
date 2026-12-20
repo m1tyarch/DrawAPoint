@@ -769,6 +769,18 @@ addEventListener('keydown', (e) => {
   }
 });
 
+// The mouse's back and forward buttons undo and redo, instead of leaving the
+// page. Browsers navigate on release, so every event of the click is held back.
+const BACK = 3, FORWARD = 4;
+addEventListener('mousedown', (e) => {
+  if (e.button !== BACK && e.button !== FORWARD) return;
+  e.preventDefault();
+  if (e.button === BACK) undo(); else redo();
+});
+for (const type of ['mouseup', 'auxclick']) {
+  addEventListener(type, (e) => { if (e.button === BACK || e.button === FORWARD) e.preventDefault(); });
+}
+
 addEventListener('keyup', (e) => {
   if (e.code === 'Space') { e.preventDefault(); spaceHeld = false; updateCursor(); }
 });
