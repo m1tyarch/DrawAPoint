@@ -841,7 +841,9 @@ function notice(text, { action, onAction, stay = false } = {}) {
   button.textContent = action || '';
   const hide = () => box.classList.remove('shown');
   button.onclick = () => { hide(); onAction?.(); };
-  box.classList.add('shown');
+  box.classList.remove('writing');
+  void box.offsetWidth; // restart the writing, also when one notice replaces another
+  box.classList.add('shown', 'writing');
   clearTimeout(noticeTimer);
   if (!stay) noticeTimer = setTimeout(hide, action ? 5000 : 3000);
 }
