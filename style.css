@@ -37,6 +37,14 @@
   color-scheme: light;
 }
 
+/* The zoom figure is written by hand. Only digits and % are kept: 3 KB. */
+@font-face {
+  font-family: "Sue Ellen Francisco";
+  src: url("fonts/sue-ellen-francisco-digits.woff2") format("woff2");
+  font-display: block;
+  unicode-range: U+25, U+30-39;
+}
+
 * { box-sizing: border-box; }
 
 html, body {
@@ -297,13 +305,14 @@ svg.ink { fill: currentColor; stroke: none; }
   position: fixed;
   top: max(14px, env(safe-area-inset-top));
   right: max(14px, env(safe-area-inset-right));
-  min-width: 52px;
-  height: 28px;
+  min-width: 56px;
+  height: 32px;
   padding: 0 10px;
-  border-radius: 9px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
+  border-radius: 10px;
+  font-family: "Sue Ellen Francisco", var(--font);
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: 0.04em;
   color: var(--fg-dim);
   transition: color var(--quick) var(--ease), background-color var(--quick) var(--ease);
   z-index: 10;
