@@ -35,6 +35,9 @@ let view = createView();
 let history = createHistory();
 let selected = null;   // the picture being arranged
 let loaded = false;
+const point = $('point');
+let pointAnchor = null;
+let pointTimer;
 let gesture = null;    // what the pointer is doing right now
 let penSeen = false;   // once a stylus is used, fingers move the page instead of drawing
 let spaceHeld = false;
@@ -66,8 +69,7 @@ function draw() {
     liveDirty = true;
   }
   if (pageDirty) {
-    const empty = !doc.strokes.length && !doc.images.length;
-    $('point').classList.toggle('visible', loaded && empty && gesture?.kind !== 'draw');
+    updatePoint();
     const hidden = new Set(moving.filter((m) => m.dir === 'in' || m.kind === 'morph').map((m) => m.item));
     renderer.drawPage({ doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null, hidden });
     placeSelection();
@@ -82,6 +84,32 @@ function draw() {
   }
   pageDirty = liveDirty = false;
   if (moving.length) paint({ page: false, live: true });
+}
+
+// Keep the point on the paper until the view has been at rest for a second.
+function updatePoint() {
+  clearTimeout(pointTimer);
+  pointTimer = null;
+  const empty = loaded && !doc.strokes.length && !doc.images.length;
+  if (!empty) pointAnchor = null;
+  point.classList.toggle('visible', empty && gesture?.kind !== 'draw');
+  if (!empty || gesture?.kind === 'draw') return;
+
+  const cx = innerWidth / 2, cy = innerHeight / 2;
+  pointAnchor ??= toWorld(view, cx, cy);
+  const { x, y } = toScreen(view, pointAnchor.x, pointAnchor.y);
+  point.style.left = x + 'px';
+  point.style.top = y + 'px';
+  if (gesture || Math.hypot(x - cx, y - cy) < 0.5) return;
+
+  const timer = setTimeout(async () => {
+    point.classList.remove('visible');
+    await Promise.allSettled(point.getAnimations().map(animation => animation.finished));
+    if (pointTimer !== timer) return; // The hand moved again during the fade.
+    pointAnchor = null;
+    updatePoint();
+  }, 1000);
+  pointTimer = timer;
 }
 
 function fitCanvas() {
@@ -675,6 +703,7 @@ stage.addEventListener('pointerdown', (e) => {
     }
     cancelGesture();
     gesture = startPinch();
+    updatePoint();
     updateCursor();
     return;
   }
@@ -682,8 +711,8 @@ stage.addEventListener('pointerdown', (e) => {
 
   gesture = begin(e);
   if (!gesture) return;
+  if (pointAnchor) updatePoint();
   if (gesture.kind === 'draw') {
-    $('point').classList.remove('visible');
     if ($('notice').classList.contains('hint')) $('notice').classList.remove('shown');
     addPoint(gesture, e);
     paint({ page: false, live: true });
@@ -792,7 +821,10 @@ function finish(e) {
 
   // Lifting one finger of a pinch: wait for the other, don't start drawing.
   if (gesture.kind === 'pinch') {
-    if (pointers.size === 0) gesture = null;
+    if (pointers.size === 0) {
+      gesture = null;
+      if (pointAnchor) updatePoint();
+    }
     updateCursor();
     return;
   }
@@ -800,6 +832,7 @@ function finish(e) {
 
   const g = gesture;
   gesture = null;
+  if (pointAnchor && g.kind !== 'draw') updatePoint();
   switch (g.kind) {
     case 'draw':
       paint({ page: false, live: true });

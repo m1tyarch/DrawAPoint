@@ -115,6 +115,21 @@ export async function checks(b) {
     && !!document.activeElement.dataset.tip`), 'keyboard focus shows the tooltip');
   const pointVisible = () => b.eval("getComputedStyle(document.querySelector('#point')).opacity > 0");
   assert(await pointVisible(), 'empty page has a point');
+  const pointOffset = () => b.eval(`(() => {
+    const rect = document.querySelector('#point').getBoundingClientRect();
+    return Math.round(rect.left + rect.width / 2 - innerWidth / 2);
+  })()`);
+  await b.keys('v');
+  await b.stroke([[200, 200], [320, 200]]);
+  assert.equal(await pointOffset(), 120, 'point follows the paper');
+  await b.wait(550);
+  await b.stroke([[320, 200], [380, 200]]);
+  await b.wait(600);
+  assert.equal(await pointOffset(), 180, 'moving again restarts the idle delay');
+  await b.wait(1400);
+  assert.equal(await pointOffset(), 0, 'idle point returns to the centre');
+  assert(await pointVisible());
+  await b.keys('p');
   await b.keys(ctrl, 'a');
   assert(await b.eval('getSelection().isCollapsed'));
   assert(await b.eval(`['#paper', '.dock button'].every(selector =>
