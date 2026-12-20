@@ -160,6 +160,42 @@ export function traceSamples(path, samples) {
   for (const s of tight) disc(s);
 }
 
+const SNAP = (4 * Math.PI) / 180;
+
+/**
+ * The hand's path laid straight, from where it started to where it is now
+ * (`pts` as stored: x, y, pressure, …). Each point keeps its pressure and
+ * lands as far along the line as it was along the path, so a pen still
+ * swells and thins. A line within 4° of level, upright or diagonal is set
+ * exactly so.
+ */
+export function straighten(pts) {
+  const n = pts.length / 3;
+  if (n < 2) return pts;
+  const x0 = pts[0], y0 = pts[1];
+  let dx = pts[(n - 1) * 3] - x0, dy = pts[(n - 1) * 3 + 1] - y0;
+  const angle = Math.atan2(dy, dx);
+  const square = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+  if (Math.abs(angle - square) < SNAP) {
+    const len = Math.hypot(dx, dy);
+    dx = Math.cos(square) * len;
+    dy = Math.sin(square) * len;
+    if (Math.abs(dx) < 1e-9) dx = 0;
+    if (Math.abs(dy) < 1e-9) dy = 0;
+  }
+  const along = [0];
+  for (let i = 1; i < n; i++) {
+    along.push(along[i - 1] + Math.hypot(pts[i * 3] - pts[i * 3 - 3], pts[i * 3 + 1] - pts[i * 3 - 2]));
+  }
+  const total = along[n - 1] || 1;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const t = along[i] / total;
+    out.push(x0 + dx * t, y0 + dy * t, pts[i * 3 + 2]);
+  }
+  return out;
+}
+
 /** Length of the line through the samples. */
 export function samplesLength(samples) {
   let total = 0;

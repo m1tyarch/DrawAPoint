@@ -22,6 +22,7 @@ A quiet, endless sheet of paper in the browser.
 | 100% · fit drawing | 0 · Shift 1 (or click / double-click the zoom) |
 | Pen · Eraser · Move | P · E · V |
 | Pigments · size | 1–7 · [ ] |
+| Straight line | Hold Shift while drawing |
 | Undo · redo | Ctrl Z · Ctrl Shift Z · mouse back · forward |
 | Save as a picture | Ctrl S |
 | Light or dark | T |

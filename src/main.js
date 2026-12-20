@@ -12,7 +12,7 @@ import { openStore } from './store.js';
 import { keyOf } from './keys.js';
 import { iconPath } from './icons.js';
 import { durationFor, frameOf } from './motion.js';
-import { samplesLength } from './ink.js';
+import { samplesLength, straighten } from './ink.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -469,8 +469,16 @@ function addPoint(g, e) {
     // Ignore jitter smaller than a screen pixel; it only adds noise.
     if (Math.hypot(e.clientX - g.last.sx, e.clientY - g.last.sy) < 1) return;
   }
-  g.stroke.pts.push(round(w.x, 100), round(w.y, 100), round(p, 1000));
+  g.path.push(round(w.x, 100), round(w.y, 100), round(p, 1000));
   g.last = { sx: e.clientX, sy: e.clientY, t: e.timeStamp, p };
+  g.straight = e.shiftKey;
+  shapeLine(g);
+}
+
+// Holding Shift lays the line straight, from where it began to the hand; let
+// go of Shift and it follows the hand again. The path is kept either way.
+function shapeLine(g) {
+  g.stroke.pts = g.straight ? straighten(g.path).map((v, i) => round(v, i % 3 === 2 ? 1000 : 100)) : g.path;
 }
 
 function round(v, k) {
@@ -520,6 +528,8 @@ function begin(e) {
   return {
     kind: 'draw',
     stroke: { id: newId('s'), pigment: prefs.pigment, size: prefs.size, pen: e.pointerType === 'pen', pts: [] },
+    path: [],
+    straight: false,
     last: null,
   };
 }
@@ -733,9 +743,17 @@ stage.addEventListener('gesturechange', (e) => {
 
 // --- Keyboard -------------------------------------------------------------
 
+function shiftChanged(e) {
+  if (gesture?.kind !== 'draw' || gesture.straight === e.shiftKey) return;
+  gesture.straight = e.shiftKey;
+  shapeLine(gesture);
+  paint({ page: false, live: true });
+}
+
 addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   const key = keyOf(e);
+  if (e.key === 'Shift') { shiftChanged(e); return; }
 
   if (mod && key === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && key === 'y') { e.preventDefault(); redo(); return; }
@@ -782,6 +800,7 @@ for (const type of ['mouseup', 'auxclick']) {
 }
 
 addEventListener('keyup', (e) => {
+  if (e.key === 'Shift') shiftChanged(e);
   if (e.code === 'Space') { e.preventDefault(); spaceHeld = false; updateCursor(); }
 });
 

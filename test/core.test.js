@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createView, toWorld, toScreen, zoomAt, fitBox, frameFor, MIN_SCALE, MAX_SCALE } from '../src/view.js';
-import { sampleStroke, traceSamples, samplesHit, radiusFor, samplesPrefix, samplesLength } from '../src/ink.js';
+import { sampleStroke, traceSamples, samplesHit, radiusFor, samplesPrefix, samplesLength, straighten } from '../src/ink.js';
 import { createHistory } from '../src/history.js';
 import {
   createDoc, addStroke, removeStrokes, addImage, removeImage, placedImage,
@@ -203,6 +203,31 @@ test('a stroke can be shown in part, cut smoothly along its length', () => {
   near(half.at(-1).x, 50, 1e-6);
   near(samplesLength(half), 50, 1e-6);
   near(samplesPrefix(s, 0.123).at(-1).x, 12.3, 1e-6);
+});
+
+test('a wobbly path laid straight keeps its ends and its pressures', () => {
+  const pts = [0, 0, 0.2, 30, 9, 0.9, 60, -7, 0.5, 100, 40, 0.3];
+  const out = straighten(pts);
+  assert.equal(out.length, pts.length);
+  assert.deepEqual(out.slice(0, 2), [0, 0]);
+  assert.deepEqual(out.slice(-3, -1), [100, 40]);
+  assert.deepEqual([out[2], out[5], out[8], out[11]], [0.2, 0.9, 0.5, 0.3]);
+  for (let i = 1; i < 4; i++) {
+    near(out[i * 3 + 1] / out[i * 3], 0.4, 1e-9); // on the line y = 0.4x
+    assert.ok(out[i * 3] > out[i * 3 - 3], 'in order along the line');
+  }
+});
+
+test('a nearly level, upright or diagonal line is set exactly so', () => {
+  const level = straighten([0, 0, 1, 50, 3, 1, 100, 5, 1]); // under 3°
+  assert.equal(level.at(-2), 0);
+  near(level.at(-3), Math.hypot(100, 5), 1e-9);
+  const upright = straighten([0, 0, 1, -4, 100, 1]);
+  assert.equal(upright.at(-3), 0);
+  const diag = straighten([0, 0, 1, 100, 106, 1]);
+  near(diag.at(-3), diag.at(-2), 1e-9);
+  const free = straighten([0, 0, 1, 100, 20, 1]); // 11°: left as drawn
+  assert.deepEqual(free.slice(-3, -1), [100, 20]);
 });
 
 // --- history and document -------------------------------------------------
