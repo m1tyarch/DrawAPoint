@@ -160,6 +160,40 @@ export function traceSamples(path, samples) {
   for (const s of tight) disc(s);
 }
 
+/** Length of the line through the samples. */
+export function samplesLength(samples) {
+  let total = 0;
+  for (let i = 1; i < samples.length; i++) {
+    total += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y);
+  }
+  return total;
+}
+
+/**
+ * The first `fraction` of the line, measured along it: how much of a stroke
+ * shows while it is being drawn back in or wound up. The cut falls between
+ * two samples, so the end moves smoothly rather than in steps.
+ */
+export function samplesPrefix(samples, fraction) {
+  if (fraction >= 1) return samples;
+  if (fraction <= 0 || samples.length === 0) return [];
+  const want = samplesLength(samples) * fraction;
+  const out = [samples[0]];
+  let run = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (run + len >= want) {
+      const t = len ? (want - run) / len : 0;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, r: a.r + (b.r - a.r) * t });
+      return out;
+    }
+    out.push(b);
+    run += len;
+  }
+  return out;
+}
+
 /** Bounding box of samples, including their thickness. */
 export function samplesBox(samples) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

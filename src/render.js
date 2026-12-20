@@ -1,7 +1,7 @@
 // Painting. Two layers: `paper` holds the page and everything settled on it,
 // `live` holds only the stroke under the hand, so drawing never repaints the page.
 
-import { traceSamples, sampleStroke } from './ink.js';
+import { traceSamples, sampleStroke, samplesPrefix } from './ink.js';
 import { shapeOf, imageBox, boxesTouch, contentBox } from './scene.js';
 import { frameFor } from './view.js';
 import { colorOf } from './pigments.js';
@@ -57,7 +57,7 @@ export function createRenderer(paperCanvas, liveCanvas) {
   }
 
   /** The page into any context `w`×`h` css px at `ratio`: paper, grain that travels with it, pictures, then ink. */
-  function paintPage(ctx, w, h, ratio, { doc, view, theme, fading }) {
+  function paintPage(ctx, w, h, ratio, { doc, view, theme, fading, hidden }) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = PAPER[theme];
     ctx.fillRect(0, 0, w * ratio, h * ratio);
@@ -77,7 +77,7 @@ export function createRenderer(paperCanvas, liveCanvas) {
 
     ctx.imageSmoothingQuality = 'high';
     for (const img of doc.images) {
-      if (!boxesTouch(seen, imageBox(img))) continue;
+      if (hidden?.has(img) || !boxesTouch(seen, imageBox(img))) continue;
       const bmp = bitmaps.get(img);
       if (bmp) {
         ctx.drawImage(bmp, img.x, img.y, img.w, img.h);
@@ -88,7 +88,7 @@ export function createRenderer(paperCanvas, liveCanvas) {
     }
 
     for (const s of doc.strokes) {
-      if (!boxesTouch(seen, shapeOf(s).box)) continue;
+      if (hidden?.has(s) || !boxesTouch(seen, shapeOf(s).box)) continue;
       ctx.globalAlpha = fading && fading.has(s) ? 0.22 : 1;
       ctx.fillStyle = colorOf(s.pigment, theme);
       ctx.fill(pathOf(s));
@@ -112,17 +112,38 @@ export function createRenderer(paperCanvas, liveCanvas) {
     return new Promise((resolve) => c.toBlob(resolve, 'image/png'));
   }
 
-  /** The stroke being drawn: its end is not tapered yet, the hand is still there. */
-  function drawLive({ stroke, view, theme }) {
+  /**
+   * The live layer: things in motion. `moving` are strokes being drawn back in
+   * or wound up ({ stroke, fraction, alpha }) and pictures fading ({ image, alpha });
+   * `stroke` is the one under the hand, its end not tapered yet.
+   */
+  function drawLive({ stroke, moving = [], view, theme }) {
     const ctx = live;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
-    if (!stroke) return;
+    if (!stroke && moving.length === 0) return;
     ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, view.x * dpr, view.y * dpr);
-    ctx.beginPath();
-    traceSamples(ctx, sampleStroke(stroke.pts, stroke.size, { pen: stroke.pen, done: false }));
-    ctx.fillStyle = colorOf(stroke.pigment, theme);
-    ctx.fill();
+
+    for (const m of moving) {
+      ctx.globalAlpha = m.alpha;
+      if (m.image) {
+        const bmp = bitmaps.get(m.image);
+        if (bmp) ctx.drawImage(bmp, m.image.x, m.image.y, m.image.w, m.image.h);
+        continue;
+      }
+      ctx.beginPath();
+      traceSamples(ctx, samplesPrefix(shapeOf(m.stroke).samples, m.fraction));
+      ctx.fillStyle = colorOf(m.stroke.pigment, theme);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (stroke) {
+      ctx.beginPath();
+      traceSamples(ctx, sampleStroke(stroke.pts, stroke.size, { pen: stroke.pen, done: false }));
+      ctx.fillStyle = colorOf(stroke.pigment, theme);
+      ctx.fill();
+    }
   }
 
   /** Decodes a picture once; `onReady` is called when it can be drawn. */

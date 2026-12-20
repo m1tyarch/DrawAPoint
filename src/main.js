@@ -4,13 +4,15 @@ import { createView, toWorld, toScreen, zoomAt, fitBox, MIN_SCALE, MAX_SCALE } f
 import { createHistory } from './history.js';
 import {
   createDoc, newId, addStroke, removeStrokes, addImage, removeImage, placedImage,
-  clearDoc, strokesAt, imageAt, contentBox,
+  clearDoc, strokesAt, imageAt, contentBox, shapeOf, imageBox, boxesTouch,
 } from './scene.js';
 import { PIGMENTS, colorOf, isPigment } from './pigments.js';
 import { createRenderer, PAPER } from './render.js';
 import { openStore } from './store.js';
 import { keyOf } from './keys.js';
 import { iconPath } from './icons.js';
+import { durationFor, frameOf } from './motion.js';
+import { samplesLength } from './ink.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -53,15 +55,28 @@ function paint({ page = true, live = false } = {}) {
 
 function draw() {
   frame = 0;
+  const now = performance.now();
+  if (moving.length) {
+    const before = moving.length;
+    moving = moving.filter((m) => now < m.start + m.duration);
+    if (moving.length !== before) pageDirty = true; // what came back now belongs to the page
+    liveDirty = true;
+  }
   if (pageDirty) {
-    renderer.drawPage({ doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null });
+    const hidden = new Set(moving.filter((m) => m.dir === 'in').map((m) => m.item));
+    renderer.drawPage({ doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null, hidden });
     placeSelection();
     zoomButton.textContent = `${Math.round(view.scale * 100)}%`;
   }
   if (liveDirty) {
-    renderer.drawLive({ stroke: gesture?.kind === 'draw' ? gesture.stroke : null, view, theme: prefs.theme });
+    renderer.drawLive({
+      stroke: gesture?.kind === 'draw' ? gesture.stroke : null,
+      moving: moving.map((m) => frameOf(m, now)),
+      view, theme: prefs.theme,
+    });
   }
   pageDirty = liveDirty = false;
+  if (moving.length) paint({ page: false, live: true });
 }
 
 function fitCanvas() {
@@ -118,6 +133,49 @@ function savePrefs() {
   try { localStorage.setItem('drawapoint.prefs', JSON.stringify(prefs)); } catch { /* private mode */ }
 }
 
+// --- Motion ---------------------------------------------------------------
+
+let moving = []; // strokes winding up or drawing back in, pictures fading
+
+function snapshot() {
+  return { strokes: new Set(doc.strokes), images: new Set(doc.images) };
+}
+
+/** Animates what a change took away or brought back, compared with `before`. */
+function animate(before, { alpha = 1 } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const now = performance.now();
+  const after = snapshot();
+  const seen = {
+    minX: -view.x / view.scale, minY: -view.y / view.scale,
+    maxX: (innerWidth - view.x) / view.scale, maxY: (innerHeight - view.y) / view.scale,
+  };
+  const next = [];
+  const stroke = (s, dir) => {
+    if (!boxesTouch(seen, shapeOf(s).box)) return; // nothing to see off screen
+    const duration = durationFor(samplesLength(shapeOf(s).samples) * view.scale);
+    next.push({ item: s, kind: 'stroke', dir, start: now, duration, alpha: dir === 'out' ? alpha : 1 });
+  };
+  const image = (m, dir) => {
+    if (boxesTouch(seen, imageBox(m))) next.push({ item: m, kind: 'image', dir, start: now, duration: 180 });
+  };
+  for (const s of before.strokes) if (!after.strokes.has(s)) stroke(s, 'out');
+  for (const s of after.strokes) if (!before.strokes.has(s)) stroke(s, 'in');
+  for (const m of before.images) if (!after.images.has(m)) image(m, 'out');
+  for (const m of after.images) if (!before.images.has(m)) image(m, 'in');
+  // A page of thousands of strokes would only stutter; let it change at once.
+  if (next.length > 400) return;
+  moving = next;
+  paint({ live: true });
+}
+
+/** Ends every motion at once: a new change never waits for the last one. */
+function settle() {
+  if (!moving.length) return;
+  moving = [];
+  paint({ live: true });
+}
+
 // --- History --------------------------------------------------------------
 
 function commit(entry) {
@@ -127,12 +185,16 @@ function commit(entry) {
 
 function undo() {
   cancelGesture();
-  if (history.undo()) { keepSelectionValid(); changed(); }
+  settle();
+  const before = snapshot();
+  if (history.undo()) { keepSelectionValid(); animate(before); changed(); }
 }
 
 function redo() {
   cancelGesture();
-  if (history.redo()) { keepSelectionValid(); changed(); }
+  settle();
+  const before = snapshot();
+  if (history.redo()) { keepSelectionValid(); animate(before); changed(); }
 }
 
 function updateHistoryButtons() {
@@ -301,7 +363,10 @@ function removeSelected() {
   if (!selected) return;
   const img = selected;
   selected = null;
+  settle();
+  const before = snapshot();
   commit(removeImage(doc, img));
+  animate(before);
 }
 
 /** Which corner of the selected picture is under the screen point, if any. */
@@ -598,8 +663,15 @@ function finish(e) {
       if (g.stroke.pts.length) commit(addStroke(doc, g.stroke));
       break;
     case 'erase':
-      if (g.marked.size) commit(removeStrokes(doc, [...g.marked]));
-      else paint();
+      if (g.marked.size) {
+        // What was marked keeps its faded look, then winds up and is gone.
+        settle();
+        const before = snapshot();
+        commit(removeStrokes(doc, [...g.marked]));
+        animate(before, { alpha: 0.22 });
+      } else {
+        paint();
+      }
       break;
     case 'drag':
     case 'resize': {
@@ -764,7 +836,10 @@ $('theme').addEventListener('click', () => setTheme(prefs.theme === 'dark' ? 'li
 $('clear').addEventListener('click', () => {
   if (!doc.strokes.length && !doc.images.length) return;
   select(null);
+  settle();
+  const before = snapshot();
   commit(clearDoc(doc));
+  animate(before);
   notice('Page cleared.', { action: 'Undo', onAction: undo });
 });
 zoomButton.addEventListener('click', resetZoom);

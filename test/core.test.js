@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createView, toWorld, toScreen, zoomAt, fitBox, frameFor, MIN_SCALE, MAX_SCALE } from '../src/view.js';
-import { sampleStroke, traceSamples, samplesHit, radiusFor } from '../src/ink.js';
+import { sampleStroke, traceSamples, samplesHit, radiusFor, samplesPrefix, samplesLength } from '../src/ink.js';
 import { createHistory } from '../src/history.js';
 import {
   createDoc, addStroke, removeStrokes, addImage, removeImage, placedImage,
@@ -192,6 +192,17 @@ test('hit testing respects thickness', () => {
   assert.ok(samplesHit(s, 20, 4.9, 0));
   assert.ok(!samplesHit(s, 20, 6, 0));
   assert.ok(samplesHit(s, 20, 6, 1.5));
+});
+
+test('a stroke can be shown in part, cut smoothly along its length', () => {
+  const s = sampleStroke(line(26), 6, { pen: true }); // 100 units long
+  near(samplesLength(s), 100, 1e-6);
+  assert.equal(samplesPrefix(s, 1), s);
+  assert.deepEqual(samplesPrefix(s, 0), []);
+  const half = samplesPrefix(s, 0.5);
+  near(half.at(-1).x, 50, 1e-6);
+  near(samplesLength(half), 50, 1e-6);
+  near(samplesPrefix(s, 0.123).at(-1).x, 12.3, 1e-6);
 });
 
 // --- history and document -------------------------------------------------
