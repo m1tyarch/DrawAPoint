@@ -812,3 +812,7 @@ async function start() {
 
 start();
 
+// Works offline and can be installed; only where service workers are allowed.
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* the page works without it */ });
+}

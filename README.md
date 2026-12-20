@@ -10,7 +10,7 @@ A quiet, endless sheet of paper in the browser.
 - Seven pigments that read well on dark paper and on light.
 - Paste or drop a screenshot, then draw over it.
 - Save the drawing as a picture; on a phone, share it straight away.
-- Everything stays in your browser, between visits.
+- Everything stays in your browser, between visits; works offline and installs as an app.
 
 ## Hands
 
