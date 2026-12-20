@@ -235,13 +235,28 @@ svg.ink { fill: currentColor; stroke: none; }
   transition: transform var(--quick) var(--ease);
 }
 
-.pigment[aria-checked="true"]::after {
+/* The ring of the chosen pigment: it sinks back into the well it leaves and
+   flows out of the one chosen, a beat later, as if it were the same drop. */
+.pigment::after {
   content: "";
   position: absolute;
   inset: 4px 1px;
   border-radius: 50%;
   border: 2px solid var(--c);
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
+  transition:
+    transform 110ms cubic-bezier(0.5, 0, 0.9, 0.6),
+    opacity 110ms ease-in;
+}
+
+.pigment[aria-checked="true"]::after {
   opacity: 0.9;
+  transform: none;
+  transition:
+    transform 170ms cubic-bezier(0.3, 1.35, 0.6, 1) 60ms,
+    opacity 80ms linear 60ms;
 }
 
 @media (hover: hover) {
@@ -367,5 +382,5 @@ svg.ink { fill: currentColor; stroke: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition-duration: 0ms !important; }
+  *, *::before, *::after { transition-duration: 0ms !important; transition-delay: 0ms !important; }
 }
