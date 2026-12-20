@@ -231,7 +231,7 @@ svg .fill { fill: currentColor; stroke: none; }
   position: absolute;
   inset: 4px 1px;
   border-radius: 50%;
-  border: 1.5px solid var(--c);
+  border: 2px solid var(--c);
   opacity: 0.9;
 }
 
