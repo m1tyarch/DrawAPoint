@@ -45,6 +45,36 @@ export async function rooms(site) {
     assert.equal(await openSocket('key', `ws.send('{"type":"end"}')`), 4003);
     for (let i = 0; i < 7; i++) assert.equal(await openSocket('key', 'resolve(1)'), 1);
     assert.equal(await openSocket('key', 'resolve(0)'), 4008);
+    // Send only two samples. Intermediate cursor and ink positions must be rendered locally.
+    const smooth = await owner.eval(`(async () => {
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const live = document.querySelector('#live');
+      const scale = live.width / innerWidth;
+      const ctx = live.getContext('2d');
+      const send = x => guests.at(-1).send(JSON.stringify({ type: 'preview', value: {
+        x, y: -300, pigment: 'ink',
+        stroke: { id: 'sample', size: 8, pigment: 'ink', pen: true, pts: [-650, -300, 1, x, -300, 1] },
+      }}));
+      send(-600);
+      await new Promise(resolve => setTimeout(resolve, 350));
+      const cursor = document.querySelector('.peer');
+      const start = parseFloat(cursor.style.left);
+      const y = parseFloat(cursor.style.top);
+      send(-200);
+      const end = performance.now() + 1500;
+      let between = false;
+      while (performance.now() < end) {
+        await new Promise(requestAnimationFrame);
+        const x = parseFloat(cursor.style.left);
+        if (x > start && x < start + 400) {
+          const alpha = dx => ctx.getImageData((x + dx) * scale, y * scale, 1, 1).data[3];
+          if (alpha(-3) && !alpha(8)) between = true;
+        }
+        if (Math.abs(x - start - 400) < 0.1) return reduced || between;
+      }
+      return false;
+    })()`);
+    assert(smooth, 'cursor and ink move together between packets');
     await owner.eval('guests.forEach(ws => ws.close())');
     await until(owner, "document.querySelector('#people').textContent === '1'");
     console.log('PASS invalid link, guest permissions and eight-person limit');
@@ -54,6 +84,29 @@ export async function rooms(site) {
       assert(await guest.eval("document.querySelector('#clear').hidden"));
       assert(await guest.eval("document.querySelector('#end-room').hidden"));
       await until(guest, inkAt(384));
+      assert(await owner.eval(`getComputedStyle(document.querySelector('#end-room')).color === 'rgb(233, 120, 90)'`));
+
+      // Observe the live layer while the other person is still holding the pen.
+      const tipAt = y => `(() => {
+        const live = document.querySelector('#live');
+        const scale = live.width / innerWidth;
+        return live.getContext('2d').getImageData(600 * scale, ${y} * scale, 1, 1).data[3] > 0;
+      })()`;
+      const line = Array.from({ length: 41 }, (_, i) => [300 + i * 15, 240 + 14 * Math.sin(i * Math.PI / 40)]);
+      await Promise.all([
+        guest.stroke(line, { hold: 1800 }),
+        (async () => {
+          await until(owner, tipAt(254));
+          await until(owner, tipAt(240));
+          assert(!await owner.eval(inkAt(240)), 'straightens before release');
+        })(),
+      ]);
+      await until(owner, inkAt(240));
+      await guest.keys('\uE009', 'z');
+      await until(owner, inkAt(254));
+      await guest.keys('\uE009', 'z');
+      await until(owner, '!' + inkAt(254));
+      console.log('PASS live shape correction, two-step undo and destructive button colour');
       await guest.hover([400, 300]);
       await until(owner, "!!document.querySelector('.peer')");
       await Promise.all([

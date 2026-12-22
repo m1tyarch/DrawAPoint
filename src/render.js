@@ -151,10 +151,15 @@ export function createRenderer(paperCanvas, liveCanvas) {
     }
     ctx.globalAlpha = 1;
 
-    for (const line of stroke ? [...peers, stroke] : peers) {
+    for (const peer of peers) {
       ctx.beginPath();
-      traceSamples(ctx, sampleStroke(line.pts, line.size, { pen: line.pen, done: false }));
-      ink(ctx, line, theme, view.scale);
+      traceSamples(ctx, peer.samples);
+      ink(ctx, peer.stroke, theme, view.scale);
+    }
+    if (stroke) {
+      ctx.beginPath();
+      traceSamples(ctx, sampleStroke(stroke.pts, stroke.size, { pen: stroke.pen, done: false }));
+      ink(ctx, stroke, theme, view.scale);
     }
   }
 

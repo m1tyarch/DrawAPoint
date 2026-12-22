@@ -81,14 +81,14 @@ function draw() {
   }
   if (liveDirty || (room && pageDirty)) {
     renderer.drawLive({
-      peers: room?.live(view, prefs.theme),
+      peers: room?.live(view, prefs.theme, now),
       stroke: gesture?.kind === 'draw' ? gesture.stroke : null,
       moving: moving.map((m) => frameOf(m, now)),
       view, theme: prefs.theme,
     });
   }
   pageDirty = liveDirty = false;
-  if (moving.length) paint({ page: false, live: true });
+  if (moving.length || room?.animating) paint({ page: false, live: true });
 }
 
 // Keep the point on the paper until the view has been at rest for a second.
@@ -216,8 +216,8 @@ function settle() {
 
 // --- History --------------------------------------------------------------
 
-function commit(entry, clear = false) {
-  history.push(room ? room.record(clear) : entry);
+function commit(entry, { clear = false, localStep = false } = {}) {
+  history.push(room ? room.record(clear, localStep) : entry);
   staleUndo();
   changed();
 }
@@ -622,6 +622,7 @@ function makeTrue(g) {
   if (Math.hypot(b.maxX - b.minX, b.maxY - b.minY) * view.scale < 24) return; // a dot is a dot
   holdHint.remember();
   g.snap = { raw: g.path.slice(), from: shape.from, pts: shape.pts };
+  room?.snap(toWorld(view, g.last.sx, g.last.sy), g.stroke, shape);
   const start = performance.now();
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const step = (now) => {
@@ -745,7 +746,7 @@ stage.addEventListener('pointermove', (e) => {
   switch (gesture.kind) {
     case 'draw':
       for (const ev of coalesced(e)) addPoint(gesture, ev);
-      room?.preview(toWorld(view, ...pointerAt), prefs.pigment, gesture.stroke);
+      if (!gesture.snap) room?.preview(toWorld(view, ...pointerAt), prefs.pigment, gesture.stroke);
       paint({ page: false, live: true });
       break;
     case 'erase':
@@ -847,12 +848,12 @@ function finish(e) {
     case 'draw':
       paint({ page: false, live: true });
       clearTimeout(g.hold);
-      room?.preview(null);
+      room?.finishPreview();
       if (g.snap) {
         // Two steps: the hand's line, then the shape made true; undo walks back through both.
         const raw = { ...g.stroke, id: itemId('s'), pts: g.snap.raw };
         const shaped = { ...g.stroke, pts: g.snap.pts };
-        commit(addStroke(doc, raw));
+        commit(addStroke(doc, raw), { localStep: true });
         const entry = replaceStroke(doc, raw, shaped);
         entry.morph = { raw, shaped, from: g.snap.from, to: g.snap.pts };
         commit(entry);
@@ -942,6 +943,7 @@ function shiftChanged(e) {
   if (gesture?.kind !== 'draw' || gesture.snap || gesture.straight === e.shiftKey) return;
   gesture.straight = e.shiftKey;
   shapeLine(gesture);
+  room?.preview(toWorld(view, gesture.last.sx, gesture.last.sy), prefs.pigment, gesture.stroke);
   paint({ page: false, live: true });
 }
 
@@ -1139,7 +1141,7 @@ $('clear').addEventListener('click', () => {
   select(null);
   settle();
   const before = snapshot();
-  commit(clearDoc(doc), true);
+  commit(clearDoc(doc), { clear: true });
   animate(before);
   notice('Page cleared.', { action: 'Undo', onAction: undo });
 });

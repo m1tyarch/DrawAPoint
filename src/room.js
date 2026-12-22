@@ -1,3 +1,5 @@
+import { sampleStroke, samplesLength, samplesPrefix } from './ink.js';
+import { morphed } from './motion.js';
 import { toScreen } from './view.js';
 import { colorOf } from './pigments.js';
 import { toBase64, fromBase64 } from './drawing.js';
@@ -115,12 +117,14 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage }) {
     if (pending.length === 1) flush();
   }
 
-  function record(clear) {
+  function record(clear, localStep) {
     const after = itemsOf(doc);
     const forward = changes(visible, after);
     const backward = changes(after, visible);
     forward.clear = clear;
-    submit(forward);
+    // A held shape has two undo steps, but only the finished shape goes on the wire.
+    if (localStep) visible = after;
+    else submit(forward);
     return { undo: () => submit(backward), redo: () => submit(forward) };
   }
 
@@ -172,11 +176,25 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage }) {
           peers.set(user, peer);
         }
         clearTimeout(peer.timer);
+        const now = performance.now();
+        const previous = peer.value?.stroke;
+        const stroke = value.stroke;
+        const same = stroke && previous && stroke.id === previous.id;
+        peer.from = peer.position || value;
+        peer.morph = same && value.shaped && previous.pts.length === stroke.pts.length ? previous.pts : null;
+        peer.duration = peer.morph ? 180 : Math.min(75, Math.max(32, now - (peer.start ?? now)));
+        peer.start = now;
         peer.value = value;
+        if (stroke) {
+          peer.samples = sampleStroke(stroke.pts, stroke.size, { pen: stroke.pen, done: false });
+          peer.length = samplesLength(peer.samples);
+          peer.begin = same ? Math.min(peer.shown ?? 0, peer.length) : peer.length;
+          peer.shown = peer.begin;
+        }
         peer.cursor.classList.remove('idle');
         peer.timer = setTimeout(() => {
           peer.cursor.classList.add('idle');
-          peer.timer = setTimeout(() => forget(user), 500);
+          if (!value.stroke) peer.timer = setTimeout(() => forget(user), 500);
         }, 3000);
         repaint();
         break;
@@ -190,6 +208,7 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage }) {
     socket.onopen = () => socket.send(JSON.stringify({ secret: link[2], owner }));
     socket.onmessage = event => receive(JSON.parse(event.data));
     socket.onclose = event => {
+      clearTimeout(previewTimer);
       connected = false;
       for (const id of peers.keys()) forget(id);
       if (event.code >= 4000) {
@@ -206,12 +225,20 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage }) {
     };
   }
 
-  let lastSent = 0;
-  function preview(position, pigment, stroke) {
-    if (!connected || socket.readyState !== 1 || socket.bufferedAmount > 64000) return;
-    if (position && performance.now() - lastSent < 50) return;
+  const interval = 1000 / 30;
+  let lastSent = 0, previewTimer;
+  function preview(position, pigment, stroke, shaped = false) {
+    clearTimeout(previewTimer);
+    if (!connected || socket.readyState !== 1) return;
+    const remaining = interval - (performance.now() - lastSent);
+    // Keep the final position even when movement stops between two packets.
+    if (position && !shaped && remaining > 1) {
+      previewTimer = setTimeout(() => preview(position, pigment, stroke), remaining);
+      return;
+    }
+    if (socket.bufferedAmount > 64000 && position && !shaped) return;
     lastSent = performance.now();
-    const value = position ? { ...position, pigment } : null;
+    const value = position ? { ...position, pigment, shaped } : null;
     if (stroke) {
       const pts = stroke.pts;
       const stride = Math.ceil(pts.length / 900) * 3;
@@ -223,21 +250,50 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage }) {
     socket.send(JSON.stringify({ type: 'preview', value }));
   }
 
-  function live(view, theme) {
+  function snap(position, stroke, shape) {
+    // Send the two matching outlines once. Each observer can run the same morph locally.
+    lastSent = -Infinity;
+    preview(position, stroke.pigment, { ...stroke, pts: shape.from });
+    preview(position, stroke.pigment, { ...stroke, pts: shape.pts }, true);
+  }
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let animating = false;
+  function live(view, theme, now) {
     const strokes = [];
-    for (const { cursor, value } of peers.values()) {
-      const { x, y } = toScreen(view, value.x, value.y);
+    animating = false;
+    for (const peer of peers.values()) {
+      const { cursor, value, from } = peer;
+      const t = reduced.matches ? 1 : Math.min(1, (now - peer.start) / peer.duration);
+      if (t < 1) animating = true;
+      let position = { x: from.x + (value.x - from.x) * t, y: from.y + (value.y - from.y) * t };
+      const stroke = value.stroke;
+      if (stroke) {
+        let samples = peer.samples;
+        if (peer.morph && t < 1) {
+          const pts = morphed(peer.morph, stroke.pts, 1 - (1 - t) ** 3);
+          samples = sampleStroke(pts, stroke.size, { pen: stroke.pen, done: false });
+        } else if (!value.shaped && peer.length) {
+          peer.shown = peer.begin + (peer.length - peer.begin) * t;
+          samples = samplesPrefix(peer.samples, peer.shown / peer.length);
+          position = samples.at(-1) || peer.samples[0];
+        }
+        strokes.push({ stroke, samples });
+      }
+      peer.position = position;
+      const { x, y } = toScreen(view, position.x, position.y);
       cursor.style.left = x + 'px';
       cursor.style.top = y + 'px';
       cursor.style.background = colorOf(value.pigment, theme);
-      if (value.stroke) strokes.push(value.stroke);
     }
     return strokes;
   }
 
   connect();
   return {
-    record, preview, live,
+    record, preview, snap, live,
+    finishPreview() { clearTimeout(previewTimer); },
+    get animating() { return animating; },
     end() {
       if (connected) socket.send('{"type":"end"}');
     },

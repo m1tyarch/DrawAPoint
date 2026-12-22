@@ -12,6 +12,7 @@
   --fg-faint: rgba(236, 229, 216, 0.28);
   --press: rgba(236, 229, 216, 0.1);
   --chosen: rgba(236, 229, 216, 0.14);
+  --cinnabar: #e9785a;
   --mark: #e3b25a; /* selection frame: ochre */
 
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -32,6 +33,7 @@
   --fg-faint: rgba(43, 38, 33, 0.28);
   --press: rgba(43, 38, 33, 0.07);
   --chosen: rgba(43, 38, 33, 0.09);
+  --cinnabar: #b5432a;
   --mark: #b07c1c;
 
   color-scheme: light;
@@ -415,6 +417,7 @@ svg.ink { fill: currentColor; stroke: none; }
 #room-menu button { display: block; width: 100%; padding: 6px; border-radius: 8px; }
 #room-menu button:hover { background: var(--press); }
 #create-room, #copy-room { color: var(--mark); }
+#end-room { color: var(--cinnabar); }
 #room-menu button:disabled { color: var(--fg-dim); }
 
 #room-menu, .notice, #tooltip {
