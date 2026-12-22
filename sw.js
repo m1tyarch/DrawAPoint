@@ -25,6 +25,7 @@ const SHELL = [
   'src/motion.js',
   'src/pigments.js',
   'src/render.js',
+  'src/room.js',
   'src/scene.js',
   'src/shapes.js',
   'src/store.js',

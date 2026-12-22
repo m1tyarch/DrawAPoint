@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { iconPath, ICON_NAMES } from '../src/icons.js';
 
 test('every icon the page asks for is drawn', () => {
-  for (const name of ['pen', 'eraser', 'move', 'undo', 'redo', 'save', 'theme', 'trash']) {
+  for (const name of ['pen', 'eraser', 'move', 'undo', 'redo', 'save', 'theme', 'trash', 'together']) {
     assert.ok(ICON_NAMES.includes(name), name);
     const d = iconPath(name);
     assert.match(d, /^M/, name);

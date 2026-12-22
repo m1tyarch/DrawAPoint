@@ -184,7 +184,7 @@ svg.ink { fill: currentColor; stroke: none; }
 
 /* --- Dock ---------------------------------------------------------------- */
 
-.paper-only .dock, .paper-only .zoom, .paper-only .notice.shown {
+.paper-only #sharing, .paper-only .dock, .paper-only .zoom, .paper-only .notice.shown {
   opacity: 0;
   pointer-events: none;
 }
@@ -364,7 +364,60 @@ svg.ink { fill: currentColor; stroke: none; }
 
 /* --- Notice -------------------------------------------------------------- */
 
-.notice, #tooltip {
+.peer {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0.8;
+  transition: opacity 400ms ease;
+}
+
+.peer.idle { opacity: 0; }
+
+#sharing {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(86px, calc(env(safe-area-inset-right) + 72px));
+  z-index: 11;
+  transition: opacity var(--quick) var(--ease);
+}
+
+#together {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 36px;
+  height: 32px;
+  color: var(--fg-dim);
+  font-size: 21px;
+}
+
+#together[aria-expanded=true], #together:hover { color: var(--fg); }
+
+#room-menu {
+  position: absolute;
+  right: -56px;
+  top: 42px;
+  width: min(234px, 90vw);
+  padding: 14px;
+  text-align: center;
+  color: var(--fg);
+  font-size: 21px;
+  line-height: 1.35;
+}
+
+#room-menu strong { font-weight: normal; font-size: 24px; }
+#room-menu p { margin: 8px 0; font-size: 18px; color: var(--fg-dim); }
+#room-menu button { display: block; width: 100%; padding: 6px; border-radius: 8px; }
+#room-menu button:hover { background: var(--press); }
+#create-room, #copy-room { color: var(--mark); }
+#room-menu button:disabled { color: var(--fg-dim); }
+
+#room-menu, .notice, #tooltip {
   border-radius: 12px;
   background: var(--chrome);
   border: 1px solid var(--hairline);

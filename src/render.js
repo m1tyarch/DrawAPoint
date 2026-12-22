@@ -129,11 +129,11 @@ export function createRenderer(paperCanvas, liveCanvas) {
    * or wound up ({ stroke, fraction, alpha }) and pictures fading ({ image, alpha });
    * `stroke` is the one under the hand, its end not tapered yet.
    */
-  function drawLive({ stroke, moving = [], view, theme }) {
+  function drawLive({ stroke, peers = [], moving = [], view, theme }) {
     const ctx = live;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
-    if (!stroke && moving.length === 0) return;
+    if (!stroke && moving.length === 0 && !peers.length) return;
     ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, view.x * dpr, view.y * dpr);
 
     for (const m of moving) {
@@ -151,10 +151,10 @@ export function createRenderer(paperCanvas, liveCanvas) {
     }
     ctx.globalAlpha = 1;
 
-    if (stroke) {
+    for (const line of stroke ? [...peers, stroke] : peers) {
       ctx.beginPath();
-      traceSamples(ctx, sampleStroke(stroke.pts, stroke.size, { pen: stroke.pen, done: false }));
-      ink(ctx, stroke, theme, view.scale);
+      traceSamples(ctx, sampleStroke(line.pts, line.size, { pen: line.pen, done: false }));
+      ink(ctx, line, theme, view.scale);
     }
   }
 

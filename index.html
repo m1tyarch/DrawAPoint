@@ -103,6 +103,20 @@
     </div>
   </nav>
 
+  <aside id="sharing" hidden>
+    <button type="button" id="together" data-tip="Draw together" aria-label="Draw together" aria-expanded="false" aria-controls="room-menu">
+      <svg viewBox="0 0 24 24" data-icon="together"></svg>
+      <span id="people"></span>
+    </button>
+    <div id="room-menu" hidden>
+      <strong id="room-label">Draw together</strong>
+      <p id="room-help">Anyone with the link can edit a copy. It disappears after 20 days without edits.</p>
+      <button type="button" id="create-room" disabled>Create link</button>
+      <button type="button" id="copy-room" hidden>Copy link</button>
+      <button type="button" id="leave-room" hidden>Leave</button>
+      <button type="button" id="end-room" hidden>End sharing</button>
+    </div>
+  </aside>
   <button type="button" class="zoom" id="zoom" data-tip="Back to 100% (0) · Fit the drawing (Shift 1) · Hide tools (H)">100%</button>
 
   <div id="tooltip" role="tooltip"></div>

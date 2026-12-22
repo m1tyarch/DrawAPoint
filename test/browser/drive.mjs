@@ -38,7 +38,7 @@ async function connect(browser) {
   return socket;
 }
 
-async function drive(socket, url) {
+async function drive(socket, url, suite) {
   let id = 0;
   async function send(method, params = {}) {
     socket.send(JSON.stringify({ id: ++id, method, params }));
@@ -67,10 +67,10 @@ async function drive(socket, url) {
   const mouse = steps => ({ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: steps });
   const keyboard = steps => ({ type: 'key', id: 'keyboard', actions: steps });
   const move = ([x, y]) => ({ type: 'pointerMove', x: Math.round(x), y: Math.round(y), duration: 16 });
-  await checks({
+  await suite({
     eval: evaluate, wait,
-    async go() {
-      await send('browsingContext.navigate', { context, url, wait: 'complete' });
+    async go(target = url) {
+      await send('browsingContext.navigate', { context, url: target, wait: 'complete' });
       await wait(400);
     },
     hover: point => actions(mouse([move(point)])),
@@ -86,7 +86,7 @@ async function drive(socket, url) {
   await send('session.end');
 }
 
-export async function run() {
+export async function run(suite = checks) {
   const server = createServer(serve);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -97,7 +97,7 @@ export async function run() {
   const timeout = setTimeout(() => browser.kill(), 90000);
   try {
     socket = await connect(browser);
-    await drive(socket, 'http://127.0.0.1:' + server.address().port + '/');
+    await drive(socket, 'http://127.0.0.1:' + server.address().port + '/', suite);
   } finally {
     clearTimeout(timeout);
     socket?.close();

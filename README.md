@@ -10,7 +10,17 @@ A quiet, endless sheet of paper in the browser.
 - Seven pigments that read well on dark paper and on light.
 - Paste or drop a screenshot, then draw over it.
 - Save the drawing as a picture; on a phone, share it straight away. The picture carries the drawing: drop it back in, on any device, and it returns as ink you can keep working on.
-- Everything stays in your browser, between visits; works offline and installs as an app.
+- Your personal page stays in this browser and works offline.
+- **Draw together** makes a shared copy for up to eight people. Anyone with the link can edit it. The original stays on this device.
+
+## Draw together
+
+Choose the two figures beside the zoom level, then **Create link**. Send the link to a friend.
+Each person has their own view, colours and undo history. Anyone can erase ink or save a PNG.
+**Leave** returns to your personal page. The browser that created the link can also clear the page or **End sharing** for everyone.
+
+Shared drawings are stored on Cloudflare and deleted after 20 days without edits. Opening the link or moving the pointer leaves that deadline alone. Save a PNG to keep an editable copy.
+A shared page holds up to 5,000 items and 6 MB of encoded drawing data.
 
 ## Hands
 
@@ -43,6 +53,8 @@ src/view.js      camera
 src/render.js    paper and ink on two canvases
 src/store.js     IndexedDB; brings over drawings from older versions
 src/main.js      input, tools, dock
+src/room.js      shared edits, reconnects and cursors
+server/worker.js Cloudflare Durable Object per shared page
 ```
 
 Run locally with any static server (modules don't load from `file://`):
@@ -54,3 +66,6 @@ node --test test/
 
 Run the browser checks with `sh test/browser/run.sh` (Node.js 22.4+ and Firefox on PATH).
 The script starts a loopback server and headless Firefox with a fresh, disposable profile.
+
+For local sharing, run `npx wrangler@4 dev --local --config server/wrangler.toml --port 8787` alongside the static server.
+Open the site on localhost and run `sh test/browser/run.sh rooms` to check collaboration in two isolated Firefox profiles.

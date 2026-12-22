@@ -1,5 +1,6 @@
 // DrawAPoint: wiring the page, the hand and the tools together.
 
+import { createRoom, endpoint, joinRoom, roomId } from './room.js';
 import { createView, toWorld, toScreen, zoomAt, fitBox, MIN_SCALE, MAX_SCALE } from './view.js';
 import { createHistory } from './history.js';
 import {
@@ -35,6 +36,9 @@ let view = createView();
 let history = createHistory();
 let selected = null;   // the picture being arranged
 let loaded = false;
+let room = null;
+let locked = false;
+const itemId = prefix => room ? crypto.randomUUID() : newId(prefix);
 const point = $('point');
 let pointAnchor = null;
 let pointTimer;
@@ -75,8 +79,9 @@ function draw() {
     placeSelection();
     zoomButton.textContent = `${Math.round(view.scale * 100)}%`;
   }
-  if (liveDirty) {
+  if (liveDirty || (room && pageDirty)) {
     renderer.drawLive({
+      peers: room?.live(view, prefs.theme),
       stroke: gesture?.kind === 'draw' ? gesture.stroke : null,
       moving: moving.map((m) => frameOf(m, now)),
       view, theme: prefs.theme,
@@ -133,7 +138,7 @@ let saveFailed = false;
 function changed() {
   updateHistoryButtons();
   paint();
-  scheduleSave();
+  if (!room) scheduleSave();
 }
 
 function scheduleSave(delay = 500) {
@@ -211,8 +216,8 @@ function settle() {
 
 // --- History --------------------------------------------------------------
 
-function commit(entry) {
-  history.push(entry);
+function commit(entry, clear = false) {
+  history.push(room ? room.record(clear) : entry);
   staleUndo();
   changed();
 }
@@ -434,6 +439,7 @@ function cornerAt(sx, sy) {
 }
 
 async function receivePicture(file, at) {
+  if (locked) return;
   if (await receiveDrawing(file, at)) return;
   let blob = file;
   let bitmap;
@@ -458,7 +464,7 @@ async function receivePicture(file, at) {
   const centre = toWorld(view, ...(at || [innerWidth / 2, innerHeight / 2]));
   const room = Math.min((innerWidth * 0.6) / view.scale / nw, (innerHeight * 0.6) / view.scale / nh, 1);
   const w = Math.max(24, Math.round(nw * room)), h = Math.max(24, Math.round(nh * room));
-  const img = { id: newId('i'), x: Math.round(centre.x - w / 2), y: Math.round(centre.y - h / 2), w, h, nw, nh, blob };
+  const img = { id: itemId('i'), x: Math.round(centre.x - w / 2), y: Math.round(centre.y - h / 2), w, h, nw, nh, blob };
 
   renderer.decode(img, () => paint());
   selected = img;
@@ -479,10 +485,10 @@ async function receiveDrawing(file, at) {
 
   const c = toWorld(view, ...(at || [innerWidth / 2, innerHeight / 2]));
   const strokes = drawing.strokes.map((st) => ({
-    id: newId('s'), ...st,
+    id: itemId('s'), ...st,
     pts: st.pts.map((v, i) => (i % 3 === 0 ? v + c.x : i % 3 === 1 ? v + c.y : v)),
   }));
-  const images = drawing.images.map((m) => ({ id: newId('i'), ...m, x: Math.round(m.x + c.x), y: Math.round(m.y + c.y) }));
+  const images = drawing.images.map((m) => ({ id: itemId('i'), ...m, x: Math.round(m.x + c.x), y: Math.round(m.y + c.y) }));
   for (const img of images) renderer.decode(img, () => paint());
 
   select(null);
@@ -676,7 +682,7 @@ function begin(e) {
   if (prefs.tool === 'eraser') return { kind: 'erase', marked: new Set() };
   return {
     kind: 'draw',
-    stroke: { id: newId('s'), pigment: prefs.pigment, size: prefs.size, pen: e.pointerType === 'pen', pts: [] },
+    stroke: { id: itemId('s'), pigment: prefs.pigment, size: prefs.size, pen: e.pointerType === 'pen', pts: [] },
     path: [],
     straight: false,
     last: null,
@@ -688,6 +694,7 @@ function box(img) {
 }
 
 stage.addEventListener('pointerdown', (e) => {
+  if (locked) return;
   getSelection()?.removeAllRanges();
   pointerAt = [e.clientX, e.clientY];
   if (e.pointerType === 'pen') penSeen = true;
@@ -715,6 +722,7 @@ stage.addEventListener('pointerdown', (e) => {
   if (gesture.kind === 'draw') {
     if ($('notice').classList.contains('hint')) $('notice').classList.remove('shown');
     addPoint(gesture, e);
+    room?.preview(toWorld(view, ...pointerAt), prefs.pigment, gesture.stroke);
     paint({ page: false, live: true });
   }
   if (gesture.kind === 'erase') eraseAt(e);
@@ -724,6 +732,7 @@ stage.addEventListener('pointerdown', (e) => {
 stage.addEventListener('pointermove', (e) => {
   pointerAt = [e.clientX, e.clientY];
   if (!pointers.has(e.pointerId)) {
+    if (!gesture && !locked) room?.preview(toWorld(view, ...pointerAt), prefs.pigment);
     if (dock.inert && !gesture && !e.buttons && e.pointerType === 'mouse' && e.clientY >= innerHeight - 12) {
       setPaperOnly(false);
     }
@@ -736,6 +745,7 @@ stage.addEventListener('pointermove', (e) => {
   switch (gesture.kind) {
     case 'draw':
       for (const ev of coalesced(e)) addPoint(gesture, ev);
+      room?.preview(toWorld(view, ...pointerAt), prefs.pigment, gesture.stroke);
       paint({ page: false, live: true });
       break;
     case 'erase':
@@ -837,9 +847,10 @@ function finish(e) {
     case 'draw':
       paint({ page: false, live: true });
       clearTimeout(g.hold);
+      room?.preview(null);
       if (g.snap) {
         // Two steps: the hand's line, then the shape made true; undo walks back through both.
-        const raw = { ...g.stroke, id: newId('s'), pts: g.snap.raw };
+        const raw = { ...g.stroke, id: itemId('s'), pts: g.snap.raw };
         const shaped = { ...g.stroke, pts: g.snap.pts };
         commit(addStroke(doc, raw));
         const entry = replaceStroke(doc, raw, shaped);
@@ -876,6 +887,7 @@ function cancelGesture() {
   if (!gesture) return;
   const g = gesture;
   gesture = null;
+  if (g.kind === 'draw') room?.preview(null);
   if ((g.kind === 'drag' || g.kind === 'resize') && selected) Object.assign(selected, g.before);
   paint({ live: true });
   updateCursor();
@@ -886,7 +898,12 @@ stage.addEventListener('pointercancel', (e) => {
   if (gesture?.kind === 'draw' || gesture?.kind === 'erase') cancelGesture();
   finish(e);
 });
-stage.addEventListener('pointerleave', () => { if (!gesture) pointerAt = null; });
+stage.addEventListener('pointerleave', () => {
+  if (!gesture) {
+    pointerAt = null;
+    room?.preview(null);
+  }
+});
 
 addEventListener('blur', () => {
   spaceHeld = false;
@@ -929,6 +946,8 @@ function shiftChanged(e) {
 }
 
 addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') menu(false);
+  if (locked) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = keyOf(e);
   if (e.key === 'Shift') { shiftChanged(e); return; }
@@ -1092,6 +1111,8 @@ function setPaperOnly(hidden) {
   brush.classList.remove('open');
   $('brush-toggle').setAttribute('aria-expanded', 'false');
   dock.inert = hidden;
+  menu(false);
+  $('sharing').inert = hidden;
   zoomButton.inert = hidden;
   $('notice').inert = hidden;
   document.body.classList.toggle('paper-only', hidden);
@@ -1118,12 +1139,125 @@ $('clear').addEventListener('click', () => {
   select(null);
   settle();
   const before = snapshot();
-  commit(clearDoc(doc));
+  commit(clearDoc(doc), true);
   animate(before);
   notice('Page cleared.', { action: 'Undo', onAction: undo });
 });
 zoomButton.addEventListener('click', resetZoom);
 zoomButton.addEventListener('dblclick', fitDrawing);
+
+// --- Draw together --------------------------------------------------------
+
+let copied = false;
+try {
+  copied = roomId && sessionStorage.getItem('drawapoint.copied') === roomId;
+  sessionStorage.removeItem('drawapoint.copied');
+} catch { /* clipboard feedback is optional */ }
+
+function menu(open) {
+  $('room-menu').hidden = !open;
+  $('together').setAttribute('aria-expanded', open);
+  $('end-room').textContent = 'End sharing';
+}
+
+function lock(value) {
+  locked = value;
+  dock.inert = value || document.body.classList.contains('paper-only');
+  stage.inert = value;
+  zoomButton.inert = dock.inert;
+}
+
+function renderRoom(first) {
+  if (selected && !doc.images.includes(selected)) {
+    if (gesture?.kind === 'drag' || gesture?.kind === 'resize') cancelGesture();
+    select(null);
+  }
+  for (const image of doc.images) renderer.decode(image, () => paint());
+  if (first) {
+    loaded = true;
+    const bounds = contentBox(doc);
+    if (bounds) view = fitBox(bounds, innerWidth, innerHeight);
+  }
+  paint({ live: true });
+}
+
+function roomStatus(state, owner) {
+  if (state === 'ready') {
+    lock(false);
+    $('clear').hidden = !owner;
+    $('end-room').hidden = !owner;
+    $('copy-room').hidden = false;
+    $('notice').classList.remove('shown');
+    if (copied) {
+      notice('Link copied.');
+      copied = false;
+    }
+    return;
+  }
+  setPaperOnly(false);
+  $('people').textContent = '…';
+  if (state === 'retry') {
+    $('end-room').hidden = true;
+    $('room-label').textContent = 'Reconnecting…';
+    notice('Reconnecting…', { stay: true });
+    return;
+  }
+  cancelGesture();
+  lock(true);
+  $('people').textContent = '';
+  $('end-room').hidden = $('copy-room').hidden = true;
+  $('room-label').textContent = state === 4008 ? 'This page is full.' :
+    state === 4009 ? 'Sharing limit reached.' : 'Sharing has ended.';
+  $('room-help').textContent = loaded ? 'Save a copy before leaving.' : 'Return to your own page.';
+  $('notice').classList.remove('shown');
+  if (loaded) {
+    $('copy-room').hidden = false;
+    $('copy-room').textContent = 'Save a copy';
+    $('copy-room').onclick = savePicture;
+  }
+  menu(true);
+}
+
+$('together').onclick = () => menu($('room-menu').hidden);
+addEventListener('pointerdown', e => {
+  if (!$('room-menu').hidden && !$('sharing').contains(e.target)) menu(false);
+}, true);
+$('create-room').onclick = async () => {
+  lock(true);
+  $('create-room').disabled = true;
+  $('create-room').textContent = 'Creating…';
+  try {
+    await save();
+    if (saveFailed) throw Error('Save the local drawing first.');
+    const url = await createRoom(doc);
+    try {
+      await navigator.clipboard.writeText(url);
+      sessionStorage.setItem('drawapoint.copied', new URL(url).hash.slice(6, 42));
+    } catch { /* Copy link is also available. */ }
+    location.assign(url);
+  } catch (error) {
+    lock(false);
+    $('create-room').disabled = false;
+    $('create-room').textContent = 'Create link';
+    notice(error.message || 'Couldn’t create a link.');
+  }
+};
+$('copy-room').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    menu(false);
+    notice('Link copied.');
+  } catch { notice('Copy the link from the address bar.'); }
+};
+$('leave-room').onclick = () => {
+  if (room?.unsaved && !confirm('Leave without saving the latest changes?')) return;
+  location.hash = '';
+};
+$('end-room').onclick = () => {
+  if ($('end-room').textContent === 'Delete shared page') room.end();
+  else $('end-room').textContent = 'Delete shared page';
+};
+addEventListener('hashchange', () => location.reload());
 
 // --- Start ----------------------------------------------------------------
 
@@ -1147,6 +1281,27 @@ async function start() {
   view = { x: innerWidth / 2, y: innerHeight / 2, scale: 1 };
   fitCanvas();
 
+  $('sharing').hidden = !endpoint && !roomId;
+  if (roomId) {
+    lock(true);
+    $('create-room').hidden = true;
+    $('leave-room').hidden = false;
+    $('clear').hidden = true;
+    $('room-help').textContent = 'This page disappears after 20 days without edits.';
+    $('room-label').textContent = 'Connecting…';
+    if (!endpoint) return roomStatus(4004);
+    room = joinRoom(doc, {
+      render: renderRoom, status: roomStatus,
+      movingImage: img => img === selected && (gesture?.kind === 'drag' || gesture?.kind === 'resize'),
+      count(n) {
+        $('people').textContent = n;
+        $('room-label').textContent = n === 1 ? 'Just you' : n + ' people here';
+      },
+      repaint: () => paint({ page: false, live: true }),
+    });
+    return;
+  }
+
   try {
     store = await openStore();
     const page = await store.load();
@@ -1161,6 +1316,7 @@ async function start() {
     notice('This browser won’t keep the drawing between visits.', { stay: true });
   }
   loaded = true;
+  $('create-room').disabled = !store;
   history = createHistory();
   updateHistoryButtons();
   updateCursor();
