@@ -430,7 +430,7 @@ svg.ink { fill: currentColor; stroke: none; }
 #room-menu button { display: block; width: 100%; padding: 6px; border-radius: 8px; }
 #room-menu button:hover { background: var(--press); }
 #create-room, #copy-room, #save-before-end { color: var(--mark); }
-#end-room { color: var(--cinnabar); }
+#end-room, #delete-room { color: var(--cinnabar); }
 #room-menu button:disabled { color: var(--fg-dim); }
 
 #room-menu, .notice, #tooltip {

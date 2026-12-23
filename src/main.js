@@ -1171,8 +1171,8 @@ function menu(open) {
 }
 
 function confirmEndSharing(confirming) {
-  $('save-before-end').hidden = !confirming;
-  $('end-room').textContent = confirming ? 'Delete shared page' : 'End sharing';
+  $('room-actions').hidden = confirming;
+  $('room-end-confirmation').hidden = !confirming;
 }
 
 function lock(value) {
@@ -1271,9 +1271,10 @@ $('leave-room').onclick = () => {
 };
 $('save-before-end').onclick = savePicture;
 $('end-room').onclick = () => {
-  if ($('save-before-end').hidden) confirmEndSharing(true);
-  else room.end();
+  confirmEndSharing(true);
+  $('save-before-end').focus();
 };
+$('delete-room').onclick = () => room.end();
 addEventListener('hashchange', () => location.reload());
 
 // --- Start ----------------------------------------------------------------

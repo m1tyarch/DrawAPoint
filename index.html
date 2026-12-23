@@ -109,13 +109,19 @@
       <span id="people"></span>
     </button>
     <div id="room-menu" inert>
-      <strong id="room-label">Draw together</strong>
-      <p id="room-help">Anyone with the link can edit a copy. It disappears after 20 days without edits.</p>
-      <button type="button" id="create-room" disabled>Create link</button>
-      <button type="button" id="copy-room" hidden>Copy link</button>
-      <button type="button" id="leave-room" hidden>Leave</button>
-      <button type="button" id="save-before-end" hidden>Save an editable PNG</button>
-      <button type="button" id="end-room" hidden>End sharing</button>
+      <div id="room-actions">
+        <strong id="room-label">Draw together</strong>
+        <p id="room-help">Anyone with the link can edit a copy. It disappears after 20 days without edits.</p>
+        <button type="button" id="create-room" disabled>Create link</button>
+        <button type="button" id="copy-room" hidden>Copy link</button>
+        <button type="button" id="leave-room" hidden>Leave</button>
+        <button type="button" id="end-room" hidden>End sharing</button>
+      </div>
+      <div id="room-end-confirmation" hidden>
+        <strong>End sharing?</strong>
+        <button type="button" id="save-before-end">Save an editable PNG</button>
+        <button type="button" id="delete-room">Delete shared page</button>
+      </div>
     </div>
   </aside>
   <button type="button" class="zoom" id="zoom" data-tip="Back to 100% (0) · Fit the drawing (Shift 1) · Hide tools (H)">100%</button>
