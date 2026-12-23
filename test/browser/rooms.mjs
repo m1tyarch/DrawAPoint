@@ -179,16 +179,6 @@ export async function rooms(site) {
       })()`;
       assert.equal(await owner.eval(offset), 0);
       assert.equal(await guest.eval(offset), 0);
-      assert(await guest.eval(`(() => {
-        const panel = document.querySelector('#room-ended');
-        const patch = document.querySelector('#room-ended-paper');
-        const style = getComputedStyle(panel);
-        const pixel = patch.getContext('2d').getImageData(patch.width / 2, patch.height / 2, 1, 1).data;
-        return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '0px'
-          && getComputedStyle(patch).maskImage.startsWith('radial-gradient')
-          && pixel[0] < 50 && pixel[3] === 255;
-      })()`), 'the message has no frame and fades the drawing with a soft patch of paper');
-      assert(await guest.eval(inkAt(384)), 'the ink under the message remains on the sheet');
       await until(owner, "document.querySelector('#clear').hidden");
       assert(await owner.eval("JSON.stringify([...document.querySelectorAll('.dock button')].filter(b => b.getClientRects().length).map(b => b.id || b.dataset.tool))") ===
         JSON.stringify(['move', 'save', 'theme']));

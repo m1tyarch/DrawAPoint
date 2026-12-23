@@ -444,26 +444,18 @@ svg.ink { fill: currentColor; stroke: none; }
   font-size: 21px;
   line-height: 1.35;
   opacity: 0;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(1.04);
   pointer-events: none;
-  transition: opacity 400ms ease;
+  transition: opacity 400ms ease, transform 400ms ease;
 }
 
 #room-ended.visible {
   opacity: 1;
+  transform: translate(-50%, -50%);
   pointer-events: auto;
 }
 
-#room-ended canvas {
-  inset: -32px -40px;
-  width: calc(100% + 80px);
-  height: calc(100% + 64px);
-  z-index: -1;
-  pointer-events: none;
-  mask-image: radial-gradient(ellipse closest-side, black 72%, transparent);
-}
-
-#room-menu, .notice, #tooltip {
+#room-menu, #room-ended, .notice, #tooltip {
   border-radius: 12px;
   background: var(--chrome);
   border: 1px solid var(--hairline);

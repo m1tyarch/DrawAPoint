@@ -69,7 +69,8 @@ export function createRenderer(paperCanvas, liveCanvas) {
     return patterns.get(ctx);
   }
 
-  function paintPaper(ctx, w, h, ratio, view, theme) {
+  /** The page into any context `w`×`h` css px at `ratio`: paper, grain that travels with it, pictures, then ink. */
+  function paintPage(ctx, w, h, ratio, { doc, view, theme, fading, hidden }) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = PAPER[theme];
     ctx.fillRect(0, 0, w * ratio, h * ratio);
@@ -80,11 +81,7 @@ export function createRenderer(paperCanvas, liveCanvas) {
     grain.setTransform(new DOMMatrix([ratio, 0, 0, ratio, ox * ratio, oy * ratio]));
     ctx.fillStyle = grain;
     ctx.fillRect(0, 0, w * ratio, h * ratio);
-  }
 
-  /** The page into any context `w`×`h` css px at `ratio`: paper, grain that travels with it, pictures, then ink. */
-  function paintPage(ctx, w, h, ratio, { doc, view, theme, fading, hidden }) {
-    paintPaper(ctx, w, h, ratio, view, theme);
     ctx.setTransform(view.scale * ratio, 0, 0, view.scale * ratio, view.x * ratio, view.y * ratio);
     const seen = {
       minX: -view.x / view.scale, minY: -view.y / view.scale,
@@ -113,18 +110,6 @@ export function createRenderer(paperCanvas, liveCanvas) {
 
   function drawPage(scene) {
     paintPage(paper, width, height, dpr, scene);
-  }
-
-  // Match the sheet's grain where the message sits so only the drawing fades.
-  function drawPaperPatch(canvas, view, theme) {
-    const { left, top, width, height } = canvas.getBoundingClientRect();
-    const x = Math.round(left * dpr) / dpr;
-    const y = Math.round(top * dpr) / dpr;
-    const w = Math.ceil(width * dpr);
-    const h = Math.ceil(height * dpr);
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
-    paintPaper(canvas.getContext('2d'), w / dpr, h / dpr, dpr, { x: view.x - x, y: view.y - y }, theme);
   }
 
   /** The whole drawing as a PNG, on its paper, with a margin; null on an empty page. */
@@ -190,5 +175,5 @@ export function createRenderer(paperCanvas, liveCanvas) {
     }
   }
 
-  return { resize, drawPage, drawPaperPatch, drawLive, decode, picture };
+  return { resize, drawPage, drawLive, decode, picture };
 }
