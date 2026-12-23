@@ -142,7 +142,25 @@ export async function rooms(site) {
       await until(guest, "document.querySelector('#people').textContent === '2'");
       await until(guest, inkAt(384));
       await click(owner, 'together');
+      assert(await owner.eval("document.querySelector('#save-before-end').hidden"));
       await click(owner, 'end-room');
+      const saved = await owner.eval(`(async () => {
+        const { drawingIn, unpackDrawing } = await import('./src/drawing.js');
+        const save = document.querySelector('#save-before-end');
+        if (save.hidden) throw Error('Save before ending is unavailable');
+        const blob = await new Promise(resolve => {
+          const click = HTMLAnchorElement.prototype.click;
+          HTMLAnchorElement.prototype.click = function () {
+            HTMLAnchorElement.prototype.click = click;
+            resolve(fetch(this.href).then(response => response.blob()));
+          };
+          save.click();
+        });
+        const drawing = await unpackDrawing(drawingIn(new Uint8Array(await blob.arrayBuffer())));
+        return drawing.strokes.length;
+      })()`);
+      assert.equal(saved, 2, 'the PNG contains both strokes from the shared sheet');
+      assert(await guest.eval("document.querySelector('#people').textContent === '2'"), 'saving keeps sharing active');
       await click(owner, 'end-room');
       const ended = "document.querySelector('#room-label').textContent === 'Sharing has ended.'";
       await until(guest, ended);

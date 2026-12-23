@@ -1019,11 +1019,13 @@ addEventListener('keyup', (e) => {
 // On a phone the picture goes to the share sheet (Photos, messengers);
 // elsewhere it is downloaded.
 async function savePicture() {
-  let blob = await renderer.picture({ doc, theme: prefs.theme });
+  // Remote edits can arrive while the browser encodes the PNG.
+  const drawing = { strokes: [...doc.strokes], images: doc.images.map(image => ({ ...image })) };
+  let blob = await renderer.picture({ doc: drawing, theme: prefs.theme });
   if (!blob) { notice('Nothing to save yet.'); return; }
   try {
     const png = new Uint8Array(await blob.arrayBuffer());
-    blob = new Blob([withDrawing(png, await packDrawing(doc, contentBox(doc)))], { type: 'image/png' });
+    blob = new Blob([withDrawing(png, await packDrawing(drawing, contentBox(drawing)))], { type: 'image/png' });
   } catch { /* the picture alone still goes */ }
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -1165,7 +1167,12 @@ function menu(open) {
   if (!open && panel.contains(document.activeElement)) button.focus();
   panel.inert = !open;
   button.setAttribute('aria-expanded', open);
-  $('end-room').textContent = 'End sharing';
+  confirmEndSharing(false);
+}
+
+function confirmEndSharing(confirming) {
+  $('save-before-end').hidden = !confirming;
+  $('end-room').textContent = confirming ? 'Delete shared page' : 'End sharing';
 }
 
 function lock(value) {
@@ -1205,6 +1212,7 @@ function roomStatus(state, owner) {
   setPaperOnly(false);
   $('people').textContent = '…';
   if (state === 'retry') {
+    confirmEndSharing(false);
     $('end-room').hidden = true;
     $('room-label').textContent = 'Reconnecting…';
     notice('Reconnecting…', { stay: true });
@@ -1261,9 +1269,10 @@ $('leave-room').onclick = () => {
   if (room?.unsaved && !confirm('Leave without saving the latest changes?')) return;
   location.hash = '';
 };
+$('save-before-end').onclick = savePicture;
 $('end-room').onclick = () => {
-  if ($('end-room').textContent === 'Delete shared page') room.end();
-  else $('end-room').textContent = 'Delete shared page';
+  if ($('save-before-end').hidden) confirmEndSharing(true);
+  else room.end();
 };
 addEventListener('hashchange', () => location.reload());
 
