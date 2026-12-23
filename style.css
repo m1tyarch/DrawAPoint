@@ -199,6 +199,7 @@ svg.ink { fill: currentColor; stroke: none; }
   transform: translateX(-50%);
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 2px;
   padding: 5px;
   border-radius: 16px;
@@ -425,15 +426,36 @@ svg.ink { fill: currentColor; stroke: none; }
   transition: opacity var(--quick) var(--ease), transform var(--quick) var(--ease);
 }
 
-#room-menu strong { font-weight: normal; font-size: 24px; }
-#room-menu p { margin: 8px 0; font-size: 18px; color: var(--fg-dim); }
-#room-menu button { display: block; width: 100%; padding: 6px; border-radius: 8px; }
-#room-menu button:hover { background: var(--press); }
-#create-room, #copy-room, #save-before-end { color: var(--mark); }
+#room-menu strong, #room-ended strong { font-weight: normal; font-size: 24px; }
+#room-menu p, #room-ended p { margin: 8px 0; font-size: 18px; color: var(--fg-dim); }
+#room-menu button, #room-ended button { display: block; width: 100%; padding: 6px; border-radius: 8px; }
+#room-menu button:hover, #room-ended button:hover { background: var(--press); }
+#create-room, #copy-room, #save-before-end, #save-ended-room { color: var(--mark); }
 #end-room, #delete-room { color: var(--cinnabar); }
 #room-menu button:disabled { color: var(--fg-dim); }
 
-#room-menu, .notice, #tooltip {
+#room-ended {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(250px, calc(100% - 32px));
+  padding: 14px;
+  text-align: center;
+  font-size: 21px;
+  line-height: 1.35;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(1.04);
+  pointer-events: none;
+  transition: opacity 400ms ease, transform 400ms ease;
+}
+
+#room-ended.visible {
+  opacity: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+#room-menu, #room-ended, .notice, #tooltip {
   border-radius: 12px;
   background: var(--chrome);
   border: 1px solid var(--hairline);

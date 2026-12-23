@@ -37,11 +37,13 @@ let history = createHistory();
 let selected = null;   // the picture being arranged
 let loaded = false;
 let room = null;
+let roomEnded = false;
+const endedPanel = $('room-ended');
 let locked = false;
 const itemId = prefix => room ? crypto.randomUUID() : newId(prefix);
 const point = $('point');
-let pointAnchor = null;
-let pointTimer;
+let markerAnchor = null;
+let markerTimer;
 let gesture = null;    // what the pointer is doing right now
 let penSeen = false;   // once a stylus is used, fingers move the page instead of drawing
 let spaceHeld = false;
@@ -73,7 +75,7 @@ function draw() {
     liveDirty = true;
   }
   if (pageDirty) {
-    updatePoint();
+    updatePaperMarker();
     const hidden = new Set(moving.filter((m) => m.dir === 'in' || m.kind === 'morph').map((m) => m.item));
     renderer.drawPage({ doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null, hidden });
     placeSelection();
@@ -91,30 +93,33 @@ function draw() {
   if (moving.length || room?.animating) paint({ page: false, live: true });
 }
 
-// Keep the point on the paper until the view has been at rest for a second.
-function updatePoint() {
-  clearTimeout(pointTimer);
-  pointTimer = null;
-  const empty = loaded && !doc.strokes.length && !doc.images.length;
-  if (!empty) pointAnchor = null;
-  point.classList.toggle('visible', empty && gesture?.kind !== 'draw');
-  if (!empty || gesture?.kind === 'draw') return;
+// Keep the marker on the paper until the view has been at rest for a second.
+function updatePaperMarker() {
+  clearTimeout(markerTimer);
+  markerTimer = null;
+  const marker = roomEnded ? endedPanel : point;
+  const show = roomEnded || (loaded && !doc.strokes.length && !doc.images.length);
+  if (!show) markerAnchor = null;
+  marker.classList.toggle('visible', show && gesture?.kind !== 'draw');
+  if (roomEnded) endedPanel.inert = false;
+  if (!show || gesture?.kind === 'draw') return;
 
   const cx = innerWidth / 2, cy = innerHeight / 2;
-  pointAnchor ??= toWorld(view, cx, cy);
-  const { x, y } = toScreen(view, pointAnchor.x, pointAnchor.y);
-  point.style.left = x + 'px';
-  point.style.top = y + 'px';
+  markerAnchor ??= toWorld(view, cx, cy);
+  const { x, y } = toScreen(view, markerAnchor.x, markerAnchor.y);
+  marker.style.left = x + 'px';
+  marker.style.top = y + 'px';
   if (gesture || Math.hypot(x - cx, y - cy) < 0.5) return;
 
   const timer = setTimeout(async () => {
-    point.classList.remove('visible');
-    await Promise.allSettled(point.getAnimations().map(animation => animation.finished));
-    if (pointTimer !== timer) return; // The hand moved again during the fade.
-    pointAnchor = null;
-    updatePoint();
+    marker.classList.remove('visible');
+    if (roomEnded) endedPanel.inert = true;
+    await Promise.allSettled(marker.getAnimations().map(animation => animation.finished));
+    if (markerTimer !== timer) return; // The hand moved again during the fade.
+    markerAnchor = null;
+    updatePaperMarker();
   }, 1000);
-  pointTimer = timer;
+  markerTimer = timer;
 }
 
 function fitCanvas() {
@@ -232,6 +237,7 @@ function staleUndo() {
 }
 
 function undo() {
+  if (roomEnded) return;
   cancelGesture();
   settle();
   const before = snapshot();
@@ -245,6 +251,7 @@ function undo() {
 }
 
 function redo() {
+  if (roomEnded) return;
   cancelGesture();
   settle();
   const before = snapshot();
@@ -329,7 +336,7 @@ let cursorKey = '';
 function updateCursor() {
   let css;
   if (gesture?.kind === 'pan' || gesture?.kind === 'pinch') css = 'grabbing';
-  else if (spaceHeld) css = 'grab';
+  else if (spaceHeld || roomEnded) css = 'grab';
   else if (gesture?.kind === 'drag') css = 'move';
   else if (prefs.tool === 'eraser') css = ringCursor(ERASER_RADIUS * 2, null);
   else if (prefs.tool === 'pen') css = ringCursor(prefs.size * view.scale, colorOf(prefs.pigment, prefs.theme));
@@ -442,7 +449,7 @@ function cornerAt(sx, sy) {
 }
 
 async function receivePicture(file, at) {
-  if (locked) return;
+  if (locked || roomEnded) return;
   if (await receiveDrawing(file, at)) return;
   let blob = file;
   let bitmap;
@@ -462,6 +469,7 @@ async function receivePicture(file, at) {
     blob = await new Promise((r) => c.toBlob(r, 'image/webp', 0.92)) || blob;
   }
   bitmap.close?.();
+  if (roomEnded) return;
 
   // Arrive at the pointer, at most 60% of the visible page, never larger than itself.
   const centre = toWorld(view, ...(at || [innerWidth / 2, innerHeight / 2]));
@@ -484,7 +492,7 @@ async function receiveDrawing(file, at) {
   } catch {
     return false;
   }
-  if (!drawing || (!drawing.strokes.length && !drawing.images.length)) return false;
+  if (roomEnded || !drawing || (!drawing.strokes.length && !drawing.images.length)) return false;
 
   const c = toWorld(view, ...(at || [innerWidth / 2, innerHeight / 2]));
   const strokes = drawing.strokes.map((st) => ({
@@ -660,6 +668,7 @@ function eraseAt(e) {
 
 function begin(e) {
   const at = [e.clientX, e.clientY];
+  if (roomEnded) return e.button <= 1 ? { kind: 'pan', last: at } : null;
   const w = toWorld(view, ...at);
 
   // A picture that is already selected can be moved or resized with any tool.
@@ -714,7 +723,7 @@ stage.addEventListener('pointerdown', (e) => {
     }
     cancelGesture();
     gesture = startPinch();
-    updatePoint();
+    updatePaperMarker();
     updateCursor();
     return;
   }
@@ -722,7 +731,7 @@ stage.addEventListener('pointerdown', (e) => {
 
   gesture = begin(e);
   if (!gesture) return;
-  if (pointAnchor) updatePoint();
+  if (markerAnchor) updatePaperMarker();
   if (gesture.kind === 'draw') {
     if ($('notice').classList.contains('hint')) $('notice').classList.remove('shown');
     addPoint(gesture, e);
@@ -740,7 +749,7 @@ stage.addEventListener('pointermove', (e) => {
     if (dock.inert && !gesture && !e.buttons && e.pointerType === 'mouse' && e.clientY >= innerHeight - 12) {
       setPaperOnly(false);
     }
-    if (prefs.tool === 'move' || selected) hoverCursor(e);
+    if (!roomEnded && (prefs.tool === 'move' || selected)) hoverCursor(e);
     return;
   }
   pointers.set(e.pointerId, [e.clientX, e.clientY]);
@@ -837,7 +846,7 @@ function finish(e) {
   if (gesture.kind === 'pinch') {
     if (pointers.size === 0) {
       gesture = null;
-      if (pointAnchor) updatePoint();
+      if (markerAnchor) updatePaperMarker();
     }
     updateCursor();
     return;
@@ -846,7 +855,7 @@ function finish(e) {
 
   const g = gesture;
   gesture = null;
-  if (pointAnchor && g.kind !== 'draw') updatePoint();
+  if (markerAnchor && g.kind !== 'draw') updatePaperMarker();
   switch (g.kind) {
     case 'draw':
       paint({ page: false, live: true });
@@ -966,6 +975,7 @@ addEventListener('keydown', (e) => {
   if (mod || e.altKey) return;
 
   if (e.code === 'Space') {
+    if (roomEnded && e.target.closest?.('#room-ended button')) return;
     e.preventDefault();
     if (!spaceHeld) { spaceHeld = true; updateCursor(); }
     return;
@@ -976,6 +986,7 @@ addEventListener('keydown', (e) => {
   if (key === 'escape') { cancelGesture(); select(null); brush.classList.remove('open'); return; }
   if (e.shiftKey && e.code === 'Digit1') { fitDrawing(); return; }
   if (key === '0') { resetZoom(); return; }
+  if (roomEnded && key !== 't') return;
 
   const digit = /^Digit([1-9])$/.exec(e.code);
   if (digit && !e.shiftKey && PIGMENTS[digit[1] - 1]) { setPigment(PIGMENTS[digit[1] - 1].id); return; }
@@ -1011,7 +1022,11 @@ for (const type of ['mouseup', 'auxclick']) {
 
 addEventListener('keyup', (e) => {
   if (e.key === 'Shift') shiftChanged(e);
-  if (e.code === 'Space') { e.preventDefault(); spaceHeld = false; updateCursor(); }
+  if (e.code === 'Space' && !(roomEnded && e.target.closest?.('#room-ended button'))) {
+    e.preventDefault();
+    spaceHeld = false;
+    updateCursor();
+  }
 });
 
 // --- Saving a picture -----------------------------------------------------
@@ -1131,7 +1146,9 @@ for (const el of [dock, zoomButton, $('notice'), selectionFrame]) {
   el.addEventListener('mousedown', (e) => e.preventDefault());
 }
 
-for (const b of document.querySelectorAll('.tool')) b.addEventListener('click', () => setTool(b.dataset.tool));
+for (const b of document.querySelectorAll('.tool')) {
+  b.addEventListener('click', () => { if (!roomEnded) setTool(b.dataset.tool); });
+}
 for (const b of document.querySelectorAll('.size')) b.addEventListener('click', () => { setSize(+b.dataset.size); brush.classList.remove('open'); });
 $('brush-toggle').addEventListener('click', () => {
   const open = brush.classList.toggle('open');
@@ -1196,13 +1213,54 @@ function renderRoom(first) {
   paint({ live: true });
 }
 
+async function shrinkEndedDock() {
+  const retiring = [...dock.querySelectorAll(
+    '[data-tool="pen"], [data-tool="eraser"], .sep, #brush, #undo, #redo, #clear',
+  )].filter(item => item.getClientRects().length);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for (const item of retiring) item.inert = true;
+  if (!reduce) {
+    await Promise.allSettled(retiring.map(item => item.animate({ opacity: [1, 0] },
+      { duration: 100, fill: 'forwards' }).finished));
+  }
+  const width = dock.getBoundingClientRect().width;
+  for (const item of retiring) item.hidden = true;
+  $('undo').parentElement.hidden = true;
+  if (!reduce) {
+    const target = dock.getBoundingClientRect().width;
+    dock.animate({ width: [width + 'px', target + 'px'] },
+      { duration: 180, easing: 'ease-out' });
+  }
+}
+
+function showEndedRoom() {
+  roomEnded = true;
+  cancelGesture();
+  select(null);
+  lock(false);
+  setPaperOnly(false);
+  $('sharing').hidden = true;
+  $('notice').classList.remove('shown');
+  const canSave = doc.strokes.length > 0 || doc.images.length > 0;
+  $('save-ended-room').hidden = !canSave;
+  $('save').disabled = !canSave;
+  if (!canSave) $('room-ended-help').textContent = 'Return to your own page.';
+  point.classList.remove('visible');
+  markerAnchor = null;
+  endedPanel.hidden = false;
+  for (const button of dock.querySelectorAll('.tool')) {
+    button.setAttribute('aria-checked', button.dataset.tool === 'move');
+  }
+  updatePaperMarker();
+  updateCursor();
+  shrinkEndedDock();
+}
+
 let deletingRoom = false;
 
 function roomStatus(state, owner) {
-  if (state === 4004 && deletingRoom) {
-    const local = new URL(location.href);
-    local.hash = '';
-    location.replace(local);
+  if (state === 4004) {
+    showEndedRoom();
     return;
   }
   if (state === 'ready') {
@@ -1280,6 +1338,11 @@ $('leave-room').onclick = () => {
   if (room?.unsaved && !confirm('Leave without saving the latest changes?')) return;
   location.hash = '';
 };
+$('save-ended-room').onclick = savePicture;
+$('leave-ended-room').onclick = () => { location.hash = ''; };
+endedPanel.addEventListener('pointerdown', e => {
+  if (e.target.closest('button')) e.stopPropagation();
+});
 $('save-before-end').onclick = savePicture;
 $('end-room').onclick = () => {
   confirmEndSharing(true);

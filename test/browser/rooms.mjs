@@ -17,6 +17,23 @@ const inkAt = y => `(() => {
   return row.some((v,i) => i % 4 === 0 && v > 150);
 })()`;
 
+async function savedStrokes(browser, buttonId) {
+  return browser.eval(`(async () => {
+    const { drawingIn, unpackDrawing } = await import('./src/drawing.js');
+    const save = document.getElementById('${buttonId}');
+    const blob = await new Promise(resolve => {
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        HTMLAnchorElement.prototype.click = click;
+        resolve(fetch(this.href).then(response => response.blob()));
+      };
+      save.click();
+    });
+    const drawing = await unpackDrawing(drawingIn(new Uint8Array(await blob.arrayBuffer())));
+    return drawing.strokes.length;
+  })()`);
+}
+
 export async function rooms(site) {
   await run(async owner => {
     await owner.go(site);
@@ -148,29 +165,36 @@ export async function rooms(site) {
         return !document.querySelector('#end-room').getClientRects().length
           && ['#save-before-end', '#delete-room'].every(selector => document.querySelector(selector).getClientRects().length);
       })()`), 'the two confirmation choices appear together and replace the sharing controls');
-      const saved = await owner.eval(`(async () => {
-        const { drawingIn, unpackDrawing } = await import('./src/drawing.js');
-        const save = document.querySelector('#save-before-end');
-        const blob = await new Promise(resolve => {
-          const click = HTMLAnchorElement.prototype.click;
-          HTMLAnchorElement.prototype.click = function () {
-            HTMLAnchorElement.prototype.click = click;
-            resolve(fetch(this.href).then(response => response.blob()));
-          };
-          save.click();
-        });
-        const drawing = await unpackDrawing(drawingIn(new Uint8Array(await blob.arrayBuffer())));
-        return drawing.strokes.length;
-      })()`);
+      const saved = await savedStrokes(owner, 'save-before-end');
       assert.equal(saved, 2, 'the PNG contains both strokes from the shared sheet');
       assert(await guest.eval("document.querySelector('#people').textContent === '2'"), 'saving keeps sharing active');
+      const dockWidth = await owner.eval("document.querySelector('.dock').getBoundingClientRect().width");
       await click(owner, 'delete-room');
-      await until(owner, "location.hash === '' && document.querySelector('#room-menu').inert");
-      await until(owner, inkAt(200));
-      const ended = "document.querySelector('#room-label').textContent === 'Sharing has ended.'";
+      const ended = "document.querySelector('#room-ended.visible') !== null";
+      await until(owner, ended);
       await until(guest, ended);
+      const offset = `(() => {
+        const box = document.querySelector('#room-ended').getBoundingClientRect();
+        return Math.round(box.x + box.width / 2 - innerWidth / 2);
+      })()`;
+      assert.equal(await owner.eval(offset), 0);
+      assert.equal(await guest.eval(offset), 0);
+      await until(owner, "document.querySelector('#clear').hidden");
+      assert(await owner.eval("JSON.stringify([...document.querySelectorAll('.dock button')].filter(b => b.getClientRects().length).map(b => b.id || b.dataset.tool))") ===
+        JSON.stringify(['move', 'save', 'theme']));
+      await until(owner, `document.querySelector('.dock').getBoundingClientRect().width < ${dockWidth / 2}`);
+      await guest.keys('p');
+      await guest.stroke([[250, 300], [370, 300]]);
+      assert.equal(await guest.eval(offset), 120, 'the ended panel follows a pan');
+      await until(guest, offset + ' === 0');
+      assert.equal(await savedStrokes(guest, 'save-ended-room'), 2, 'the ended sheet can still be exported');
+      await click(owner, 'leave-ended-room');
+      await until(owner, "location.hash === '' && document.querySelector('#room-ended').hidden");
+      await until(owner, inkAt(200));
+      await guest.go('about:blank');
       await guest.go(url);
       await until(guest, ended);
+      assert(await guest.eval("document.querySelector('#save-ended-room').hidden"));
     });
     assert(!await owner.eval(inkAt(500)));
     console.log('PASS shared copy, presence, concurrent drawing, personal undo, owner controls and private original');
