@@ -109,6 +109,7 @@ function updatePaperMarker() {
   const { x, y } = toScreen(view, markerAnchor.x, markerAnchor.y);
   marker.style.left = x + 'px';
   marker.style.top = y + 'px';
+  if (roomEnded) renderer.drawPaperPatch($('room-ended-paper'), view, prefs.theme);
   if (gesture || Math.hypot(x - cx, y - cy) < 0.5) return;
 
   const timer = setTimeout(async () => {
