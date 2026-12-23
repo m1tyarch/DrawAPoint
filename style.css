@@ -410,6 +410,19 @@ svg.ink { fill: currentColor; stroke: none; }
   color: var(--fg);
   font-size: 21px;
   line-height: 1.35;
+  opacity: 0;
+  transform: translateY(-4px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 100ms ease-in, transform 100ms ease-in, visibility 0s 100ms;
+}
+
+#together[aria-expanded="true"] + #room-menu {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--quick) var(--ease), transform var(--quick) var(--ease);
 }
 
 #room-menu strong { font-weight: normal; font-size: 24px; }

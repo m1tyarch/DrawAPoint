@@ -1160,8 +1160,11 @@ try {
 } catch { /* clipboard feedback is optional */ }
 
 function menu(open) {
-  $('room-menu').hidden = !open;
-  $('together').setAttribute('aria-expanded', open);
+  const panel = $('room-menu');
+  const button = $('together');
+  if (!open && panel.contains(document.activeElement)) button.focus();
+  panel.inert = !open;
+  button.setAttribute('aria-expanded', open);
   $('end-room').textContent = 'End sharing';
 }
 
@@ -1223,9 +1226,9 @@ function roomStatus(state, owner) {
   menu(true);
 }
 
-$('together').onclick = () => menu($('room-menu').hidden);
+$('together').onclick = () => menu($('room-menu').inert);
 addEventListener('pointerdown', e => {
-  if (!$('room-menu').hidden && !$('sharing').contains(e.target)) menu(false);
+  if (!$('room-menu').inert && !$('sharing').contains(e.target)) menu(false);
 }, true);
 $('create-room').onclick = async () => {
   lock(true);
