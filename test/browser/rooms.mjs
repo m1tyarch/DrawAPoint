@@ -170,23 +170,22 @@ export async function rooms(site) {
       assert(await guest.eval("document.querySelector('#people').textContent === '2'"), 'saving keeps sharing active');
       const dockWidth = await owner.eval("document.querySelector('.dock').getBoundingClientRect().width");
       await click(owner, 'delete-room');
-      const ended = "document.querySelector('#room-ended.visible') !== null";
+      const ended = "document.querySelector('#room-ended:not([hidden])') !== null";
       await until(owner, ended);
       await until(guest, ended);
-      const offset = `(() => {
+      const corner = `(() => {
         const box = document.querySelector('#room-ended').getBoundingClientRect();
-        return Math.round(box.x + box.width / 2 - innerWidth / 2);
+        return box.top >= 50 && box.top <= 60 && Math.round(innerWidth - box.right) === 30;
       })()`;
-      assert.equal(await owner.eval(offset), 0);
-      assert.equal(await guest.eval(offset), 0);
+      assert(await owner.eval(corner));
+      assert(await guest.eval(corner));
       await until(owner, "document.querySelector('#clear').hidden");
       assert(await owner.eval("JSON.stringify([...document.querySelectorAll('.dock button')].filter(b => b.getClientRects().length).map(b => b.id || b.dataset.tool))") ===
         JSON.stringify(['move', 'save', 'theme']));
       await until(owner, `document.querySelector('.dock').getBoundingClientRect().width < ${dockWidth / 2}`);
       await guest.keys('p');
       await guest.stroke([[250, 300], [370, 300]]);
-      assert.equal(await guest.eval(offset), 120, 'the ended panel follows a pan');
-      await until(guest, offset + ' === 0');
+      assert(await guest.eval(corner), 'the ended panel stays in the corner when the sheet pans');
       assert.equal(await savedStrokes(guest, 'save-ended-room'), 2, 'the ended sheet can still be exported');
       await click(owner, 'leave-ended-room');
       await until(owner, "location.hash === '' && document.querySelector('#room-ended').hidden");

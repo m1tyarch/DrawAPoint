@@ -435,24 +435,21 @@ svg.ink { fill: currentColor; stroke: none; }
 #room-menu button:disabled { color: var(--fg-dim); }
 
 #room-ended {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: min(250px, calc(100% - 32px));
+  position: fixed;
+  top: calc(max(14px, env(safe-area-inset-top)) + 42px);
+  right: max(30px, calc(env(safe-area-inset-right) + 16px));
+  width: min(234px, calc(100% - 46px));
   padding: 14px;
   text-align: center;
   font-size: 21px;
   line-height: 1.35;
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(1.04);
-  pointer-events: none;
-  transition: opacity 400ms ease, transform 400ms ease;
+  z-index: 11;
+  animation: room-ended-in var(--quick) var(--ease);
 }
 
-#room-ended.visible {
-  opacity: 1;
-  transform: translate(-50%, -50%);
-  pointer-events: auto;
+@keyframes room-ended-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 #room-menu, #room-ended, .notice, #tooltip {

@@ -97,24 +97,21 @@ function draw() {
 function updatePaperMarker() {
   clearTimeout(markerTimer);
   markerTimer = null;
-  const marker = roomEnded ? endedPanel : point;
-  const show = roomEnded || (loaded && !doc.strokes.length && !doc.images.length);
+  const show = !roomEnded && loaded && !doc.strokes.length && !doc.images.length;
   if (!show) markerAnchor = null;
-  marker.classList.toggle('visible', show && gesture?.kind !== 'draw');
-  if (roomEnded) endedPanel.inert = false;
+  point.classList.toggle('visible', show && gesture?.kind !== 'draw');
   if (!show || gesture?.kind === 'draw') return;
 
   const cx = innerWidth / 2, cy = innerHeight / 2;
   markerAnchor ??= toWorld(view, cx, cy);
   const { x, y } = toScreen(view, markerAnchor.x, markerAnchor.y);
-  marker.style.left = x + 'px';
-  marker.style.top = y + 'px';
+  point.style.left = x + 'px';
+  point.style.top = y + 'px';
   if (gesture || Math.hypot(x - cx, y - cy) < 0.5) return;
 
   const timer = setTimeout(async () => {
-    marker.classList.remove('visible');
-    if (roomEnded) endedPanel.inert = true;
-    await Promise.allSettled(marker.getAnimations().map(animation => animation.finished));
+    point.classList.remove('visible');
+    await Promise.allSettled(point.getAnimations().map(animation => animation.finished));
     if (markerTimer !== timer) return; // The hand moved again during the fade.
     markerAnchor = null;
     updatePaperMarker();
@@ -1340,9 +1337,6 @@ $('leave-room').onclick = () => {
 };
 $('save-ended-room').onclick = savePicture;
 $('leave-ended-room').onclick = () => { location.hash = ''; };
-endedPanel.addEventListener('pointerdown', e => {
-  if (e.target.closest('button')) e.stopPropagation();
-});
 $('save-before-end').onclick = savePicture;
 $('end-room').onclick = () => {
   confirmEndSharing(true);
