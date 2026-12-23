@@ -115,7 +115,27 @@ export async function rooms(site) {
       ]);
       await until(owner, inkAt(300));
       await until(guest, inkAt(500));
-      await guest.keys('\uE009', 'z');
+      const [rewound] = await Promise.all([
+        owner.eval(`(async () => {
+          if (matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+          const live = document.querySelector('#live');
+          const ratio = live.width / innerWidth;
+          const ctx = live.getContext('2d');
+          const end = performance.now() + 2000;
+          let rightmost = 0;
+          while (performance.now() < end) {
+            await new Promise(requestAnimationFrame);
+            const row = ctx.getImageData(0, 300 * ratio, live.width, 1).data;
+            let x = live.width - 1;
+            while (x >= 0 && !row[x * 4 + 3]) x--;
+            if (x >= 0 && rightmost - x > 10 * ratio) return true;
+            rightmost = Math.max(rightmost, x);
+          }
+          return false;
+        })()`),
+        guest.wait(100).then(() => guest.keys('\uE009', 'z')),
+      ]);
+      assert(rewound, 'a deleted stroke winds backwards on the observer’s live layer');
       await until(owner, '!' + inkAt(300));
       assert(await owner.eval(inkAt(500)));
       await guest.go(url);

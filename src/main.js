@@ -180,7 +180,7 @@ function snapshot() {
 }
 
 /** Animates what a change took away or brought back, compared with `before`. */
-function animate(before, { alpha = 1 } = {}) {
+function animate(before, { alpha = 1, removalsOnly = false } = {}) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const now = performance.now();
   const after = snapshot();
@@ -198,12 +198,15 @@ function animate(before, { alpha = 1 } = {}) {
     if (boxesTouch(seen, imageBox(m))) next.push({ item: m, kind: 'image', dir, start: now, duration: 180 });
   };
   for (const s of before.strokes) if (!after.strokes.has(s)) stroke(s, 'out');
-  for (const s of after.strokes) if (!before.strokes.has(s)) stroke(s, 'in');
+  if (!removalsOnly) for (const s of after.strokes) if (!before.strokes.has(s)) stroke(s, 'in');
   for (const m of before.images) if (!after.images.has(m)) image(m, 'out');
-  for (const m of after.images) if (!before.images.has(m)) image(m, 'in');
+  if (!removalsOnly) for (const m of after.images) if (!before.images.has(m)) image(m, 'in');
   // A page of thousands of strokes would only stutter; let it change at once.
   if (next.length > 400) return;
-  moving = next;
+  if (removalsOnly) {
+    if (!next.length) return;
+    moving = [...moving, ...next].slice(-400);
+  } else moving = next;
   paint({ live: true });
 }
 
@@ -1294,6 +1297,10 @@ async function start() {
     if (!endpoint) return roomStatus(4004);
     room = joinRoom(doc, {
       render: renderRoom, status: roomStatus,
+      remoteRemoval: () => {
+        const before = snapshot();
+        return () => animate(before, { removalsOnly: true });
+      },
       movingImage: img => img === selected && (gesture?.kind === 'drag' || gesture?.kind === 'resize'),
       count(n) {
         $('people').textContent = n;

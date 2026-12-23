@@ -68,7 +68,7 @@ export async function createRoom(doc) {
   return url.href;
 }
 
-export function joinRoom(doc, { render, status, count, repaint, movingImage }) {
+export function joinRoom(doc, { render, status, count, repaint, movingImage, remoteRemoval }) {
   let owner;
   try { owner = localStorage.getItem(ownerKey(roomId)); } catch { /* guest */ }
   let socket, connected = false, closed = false, first = true, delay = 500;
@@ -155,11 +155,14 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage }) {
           flush();
         }
         break;
-      case 'edit':
+      case 'edit': {
+        const animateRemoval = message.remove.length ? remoteRemoval() : null;
         forget(message.user);
         apply(confirmed, { ...message, add: message.add.map(decode), move: message.move.map(placement) });
         project();
+        animateRemoval?.();
         break;
+      }
       case 'count':
         if (message.left) forget(message.left);
         count(message.count);
