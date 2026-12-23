@@ -1196,8 +1196,18 @@ function renderRoom(first) {
   paint({ live: true });
 }
 
+let deletingRoom = false;
+
 function roomStatus(state, owner) {
+  if (state === 4004 && deletingRoom) {
+    const local = new URL(location.href);
+    local.hash = '';
+    location.replace(local);
+    return;
+  }
   if (state === 'ready') {
+    deletingRoom = false;
+    $('together').disabled = false;
     lock(false);
     $('clear').hidden = !owner;
     $('end-room').hidden = !owner;
@@ -1209,6 +1219,7 @@ function roomStatus(state, owner) {
     }
     return;
   }
+  $('together').disabled = false;
   setPaperOnly(false);
   $('people').textContent = '…';
   if (state === 'retry') {
@@ -1274,7 +1285,12 @@ $('end-room').onclick = () => {
   confirmEndSharing(true);
   $('save-before-end').focus();
 };
-$('delete-room').onclick = () => room.end();
+$('delete-room').onclick = () => {
+  if (deletingRoom || !room.end()) return;
+  deletingRoom = true;
+  menu(false);
+  $('together').disabled = true;
+};
 addEventListener('hashchange', () => location.reload());
 
 // --- Start ----------------------------------------------------------------

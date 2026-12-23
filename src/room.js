@@ -298,7 +298,9 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
     finishPreview() { clearTimeout(previewTimer); },
     get animating() { return animating; },
     end() {
-      if (connected) socket.send('{"type":"end"}');
+      if (!connected || socket.readyState !== WebSocket.OPEN) return false;
+      socket.send('{"type":"end"}');
+      return true;
     },
     get unsaved() { return pending.length > 0; },
   };

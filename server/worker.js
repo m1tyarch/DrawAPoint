@@ -172,9 +172,9 @@ export class Room extends DurableObject {
 
   async erase() {
     this.meta = null;
-    for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'Closed');
     await this.storage.deleteAll();
     await this.storage.deleteAlarm();
+    for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'Closed');
   }
 
   alarm() {

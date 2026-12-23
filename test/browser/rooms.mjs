@@ -165,14 +165,13 @@ export async function rooms(site) {
       assert.equal(saved, 2, 'the PNG contains both strokes from the shared sheet');
       assert(await guest.eval("document.querySelector('#people').textContent === '2'"), 'saving keeps sharing active');
       await click(owner, 'delete-room');
+      await until(owner, "location.hash === '' && document.querySelector('#room-menu').inert");
+      await until(owner, inkAt(200));
       const ended = "document.querySelector('#room-label').textContent === 'Sharing has ended.'";
       await until(guest, ended);
       await guest.go(url);
       await until(guest, ended);
     });
-    await click(owner, 'leave-room');
-    await owner.wait(800);
-    await until(owner, inkAt(200));
     assert(!await owner.eval(inkAt(500)));
     console.log('PASS shared copy, presence, concurrent drawing, personal undo, owner controls and private original');
   });
