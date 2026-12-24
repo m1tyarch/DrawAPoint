@@ -122,16 +122,15 @@
         <button type="button" id="save-before-end">Save an editable PNG</button>
         <button type="button" id="delete-room">Delete shared page</button>
       </div>
+      <section id="room-ended" aria-labelledby="room-ended-title" hidden>
+        <strong id="room-ended-title" role="status">Sharing has ended.</strong>
+        <p id="room-ended-help">Save a copy before leaving.</p>
+        <button type="button" id="save-ended-room">Save a copy</button>
+        <button type="button" id="leave-ended-room">Leave</button>
+      </section>
     </div>
   </aside>
   <button type="button" class="zoom" id="zoom" data-tip="Back to 100% (0) · Fit the drawing (Shift 1) · Hide tools (H)">100%</button>
-
-  <section id="room-ended" aria-labelledby="room-ended-title" hidden>
-    <strong id="room-ended-title" role="status">Sharing has ended.</strong>
-    <p id="room-ended-help">Save a copy before leaving.</p>
-    <button type="button" id="save-ended-room">Save a copy</button>
-    <button type="button" id="leave-ended-room">Leave</button>
-  </section>
 
   <div id="tooltip" role="tooltip"></div>
   <div class="notice" id="notice" role="status" aria-live="polite">

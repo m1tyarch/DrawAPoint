@@ -174,11 +174,19 @@ export async function rooms(site) {
       await until(owner, ended);
       await until(guest, ended);
       const corner = `(() => {
-        const box = document.querySelector('#room-ended').getBoundingClientRect();
+        const icon = document.querySelector('#together');
+        if (!icon.getClientRects().length || icon.disabled || icon.ariaExpanded !== 'true') return false;
+        if (document.querySelector('#people').textContent) return false;
+        const box = document.querySelector('#room-menu').getBoundingClientRect();
         return box.top >= 50 && box.top <= 60 && Math.round(innerWidth - box.right) === 30;
       })()`;
       assert(await owner.eval(corner));
       assert(await guest.eval(corner));
+      await click(guest, 'together');
+      assert(await guest.eval("document.querySelector('#room-menu').inert"));
+      await click(guest, 'together');
+      assert(await guest.eval(corner));
+      assert(await guest.eval("document.querySelector('#room-actions').hidden"));
       await until(owner, "document.querySelector('#clear').hidden");
       assert(await owner.eval("JSON.stringify([...document.querySelectorAll('.dock button')].filter(b => b.getClientRects().length).map(b => b.id || b.dataset.tool))") ===
         JSON.stringify(['move', 'save', 'theme']));

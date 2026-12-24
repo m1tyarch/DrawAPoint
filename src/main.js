@@ -972,7 +972,7 @@ addEventListener('keydown', (e) => {
   if (mod || e.altKey) return;
 
   if (e.code === 'Space') {
-    if (roomEnded && e.target.closest?.('#room-ended button')) return;
+    if (roomEnded && e.target.closest?.('#sharing button')) return;
     e.preventDefault();
     if (!spaceHeld) { spaceHeld = true; updateCursor(); }
     return;
@@ -1019,7 +1019,7 @@ for (const type of ['mouseup', 'auxclick']) {
 
 addEventListener('keyup', (e) => {
   if (e.key === 'Shift') shiftChanged(e);
-  if (e.code === 'Space' && !(roomEnded && e.target.closest?.('#room-ended button'))) {
+  if (e.code === 'Space' && !(roomEnded && e.target.closest?.('#sharing button'))) {
     e.preventDefault();
     spaceHeld = false;
     updateCursor();
@@ -1185,7 +1185,7 @@ function menu(open) {
 }
 
 function confirmEndSharing(confirming) {
-  $('room-actions').hidden = confirming;
+  $('room-actions').hidden = roomEnded || confirming;
   $('room-end-confirmation').hidden = !confirming;
 }
 
@@ -1236,7 +1236,10 @@ function showEndedRoom() {
   select(null);
   lock(false);
   setPaperOnly(false);
-  $('sharing').hidden = true;
+  $('people').textContent = '';
+  $('together').disabled = false;
+  $('together').dataset.tip = $('room-ended-title').textContent;
+  $('together').setAttribute('aria-label', $('room-ended-title').textContent);
   $('notice').classList.remove('shown');
   const canSave = doc.strokes.length > 0 || doc.images.length > 0;
   $('save-ended-room').hidden = !canSave;
@@ -1245,6 +1248,7 @@ function showEndedRoom() {
   point.classList.remove('visible');
   markerAnchor = null;
   endedPanel.hidden = false;
+  menu(true);
   for (const button of dock.querySelectorAll('.tool')) {
     button.setAttribute('aria-checked', button.dataset.tool === 'move');
   }
@@ -1302,7 +1306,7 @@ function roomStatus(state, owner) {
 
 $('together').onclick = () => menu($('room-menu').inert);
 addEventListener('pointerdown', e => {
-  if (!$('room-menu').inert && !$('sharing').contains(e.target)) menu(false);
+  if (!roomEnded && !$('room-menu').inert && !$('sharing').contains(e.target)) menu(false);
 }, true);
 $('create-room').onclick = async () => {
   lock(true);
