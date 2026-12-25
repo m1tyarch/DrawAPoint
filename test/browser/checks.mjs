@@ -123,6 +123,11 @@ export async function checks(b) {
     const rect = document.querySelector('#point').getBoundingClientRect();
     return Math.round(rect.left + rect.width / 2 - innerWidth / 2);
   })()`);
+  await b.keys('p');
+  await b.stroke([[200, 200], [280, 200]], { button: 2 });
+  assert.equal(await pointOffset(), 80, 'right drag pans with the pen selected');
+  await b.stroke([[280, 200], [200, 200]], { button: 1 });
+  assert.equal(await pointOffset(), 0, 'middle drag pans back');
   await b.keys('v');
   await b.stroke([[200, 200], [320, 200]]);
   assert.equal(await pointOffset(), 120, 'point follows the paper');

@@ -27,7 +27,7 @@ A shared page holds up to 5,000 items and 6 MB of encoded drawing data.
 | | |
 |---|---|
 | Draw | drag · stylus |
-| Move the page | two fingers · Space + drag · middle button · Move tool |
+| Move the page | two fingers · Space + drag · middle or right mouse button · Move tool |
 | Zoom | pinch · Ctrl + scroll · Ctrl + / − |
 | 100% · fit drawing | 0 · Shift 1 (or click / double-click the zoom) |
 | Pen · Eraser · Move | P · E · V |

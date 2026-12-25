@@ -665,7 +665,8 @@ function eraseAt(e) {
 
 function begin(e) {
   const at = [e.clientX, e.clientY];
-  if (roomEnded) return e.button <= 1 ? { kind: 'pan', last: at } : null;
+  if (e.button === 1 || (e.button === 2 && e.pointerType === 'mouse')) return { kind: 'pan', last: at };
+  if (roomEnded) return e.button === 0 ? { kind: 'pan', last: at } : null;
   const w = toWorld(view, ...at);
 
   // A picture that is already selected can be moved or resized with any tool.
@@ -678,7 +679,7 @@ function begin(e) {
   }
 
   const fingerAfterPen = e.pointerType === 'touch' && penSeen;
-  if (e.button === 1 || spaceHeld || fingerAfterPen) return { kind: 'pan', last: at };
+  if (spaceHeld || fingerAfterPen) return { kind: 'pan', last: at };
   if (e.button !== 0) return null;
 
   if (prefs.tool === 'move') {
@@ -702,6 +703,10 @@ function begin(e) {
 function box(img) {
   return { x: img.x, y: img.y, w: img.w, h: img.h };
 }
+
+stage.addEventListener('contextmenu', (e) => {
+  if (e.button === 2 && (!e.pointerType || e.pointerType === 'mouse')) e.preventDefault();
+});
 
 stage.addEventListener('pointerdown', (e) => {
   if (locked) return;
