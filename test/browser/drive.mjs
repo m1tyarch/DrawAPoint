@@ -75,11 +75,12 @@ async function drive(socket, url, suite) {
     },
     hover: point => actions(mouse([move(point)])),
     keys: (...keys) => actions(keyboard(keys.map(value => ({ type: 'keyDown', value })))),
-    async stroke(points, { hold = 0, shift = false, button = 0 } = {}) {
+    async stroke(points, { hold = 0, shift = false, button = 0, key = null } = {}) {
       const steps = [move(points[0]), { type: 'pointerDown', button }, ...points.slice(1).map(move)];
       if (hold) steps.push({ type: 'pause', duration: hold });
       steps.push({ type: 'pointerUp', button });
       const modifiers = shift ? [keyboard([{ type: 'keyDown', value: '\uE008' }])] : [];
+      if (key) modifiers.push(keyboard([{ type: 'keyDown', value: key }]));
       await actions(...modifiers, mouse(steps));
     },
   });

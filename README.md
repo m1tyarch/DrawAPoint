@@ -31,6 +31,7 @@ A shared page holds up to 5,000 items and 6 MB of encoded drawing data.
 | Zoom | pinch · Ctrl + scroll · Ctrl + / − |
 | 100% · fit drawing | 0 · Shift 1 (or click / double-click the zoom) |
 | Pen · Eraser · Move | P · E · V |
+| Erase temporarily | Hold E, release to return to the previous tool |
 | Pigments · size | 1–7 · [ ] |
 | Straight line | Hold Shift while drawing |
 | Make a shape true | Hold still at the end of a line, circle, oval, rectangle, triangle, pentagon or arrow; Ctrl Z gives your own back |

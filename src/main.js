@@ -47,6 +47,7 @@ let markerTimer;
 let gesture = null;    // what the pointer is doing right now
 let penSeen = false;   // once a stylus is used, fingers move the page instead of drawing
 let spaceHeld = false;
+let eraserHold = null;
 let pointerAt = null;  // last pointer position over the page, for pasting
 const pointers = new Map();
 
@@ -283,10 +284,20 @@ function buildPalette() {
   });
 }
 
-function setTool(tool) {
-  prefs.tool = tool;
+function activeTool() {
+  return eraserHold ? 'eraser' : prefs.tool;
+}
+
+function showTool() {
+  const tool = activeTool();
   for (const b of document.querySelectorAll('.tool')) b.setAttribute('aria-checked', b.dataset.tool === tool);
   updateCursor();
+}
+
+function setTool(tool) {
+  eraserHold = null;
+  prefs.tool = tool;
+  showTool();
   savePrefs();
 }
 
@@ -294,7 +305,7 @@ function setTool(tool) {
 function setPigment(id, { takePen = true } = {}) {
   prefs.pigment = isPigment(id) ? id : 'ink';
   for (const b of document.querySelectorAll('.pigment')) b.setAttribute('aria-checked', b.dataset.pigment === prefs.pigment);
-  if (takePen && prefs.tool !== 'pen') setTool('pen');
+  if (takePen && activeTool() !== 'pen') setTool('pen');
   paintSwatches();
   updateCursor();
   savePrefs();
@@ -303,7 +314,7 @@ function setPigment(id, { takePen = true } = {}) {
 function setSize(size, { takePen = true } = {}) {
   prefs.size = SIZES.includes(size) ? size : 8;
   for (const b of document.querySelectorAll('.size')) b.setAttribute('aria-checked', +b.dataset.size === prefs.size);
-  if (takePen && prefs.tool !== 'pen') setTool('pen');
+  if (takePen && activeTool() !== 'pen') setTool('pen');
   updateCursor();
   savePrefs();
 }
@@ -335,8 +346,8 @@ function updateCursor() {
   if (gesture?.kind === 'pan' || gesture?.kind === 'pinch') css = 'grabbing';
   else if (spaceHeld || roomEnded) css = 'grab';
   else if (gesture?.kind === 'drag') css = 'move';
-  else if (prefs.tool === 'eraser') css = ringCursor(ERASER_RADIUS * 2, null);
-  else if (prefs.tool === 'pen') css = ringCursor(prefs.size * view.scale, colorOf(prefs.pigment, prefs.theme));
+  else if (activeTool() === 'eraser') css = ringCursor(ERASER_RADIUS * 2, null);
+  else if (activeTool() === 'pen') css = ringCursor(prefs.size * view.scale, colorOf(prefs.pigment, prefs.theme));
   else css = 'default';
   if (css !== cursorKey) {
     cursorKey = css;
@@ -682,7 +693,7 @@ function begin(e) {
   if (spaceHeld || fingerAfterPen) return { kind: 'pan', last: at };
   if (e.button !== 0) return null;
 
-  if (prefs.tool === 'move') {
+  if (activeTool() === 'move') {
     const img = imageAt(doc, w.x, w.y);
     if (img) { select(img); return { kind: 'drag', before: box(img), start: w }; }
     select(null);
@@ -690,7 +701,7 @@ function begin(e) {
   }
 
   select(null);
-  if (prefs.tool === 'eraser') return { kind: 'erase', marked: new Set() };
+  if (activeTool() === 'eraser') return { kind: 'erase', marked: new Set() };
   return {
     kind: 'draw',
     stroke: { id: itemId('s'), pigment: prefs.pigment, size: prefs.size, pen: e.pointerType === 'pen', pts: [] },
@@ -740,7 +751,10 @@ stage.addEventListener('pointerdown', (e) => {
     room?.preview(toWorld(view, ...pointerAt), prefs.pigment, gesture.stroke);
     paint({ page: false, live: true });
   }
-  if (gesture.kind === 'erase') eraseAt(e);
+  if (gesture.kind === 'erase') {
+    if (eraserHold) eraserHold.used = true;
+    eraseAt(e);
+  }
   updateCursor();
 });
 
@@ -751,7 +765,7 @@ stage.addEventListener('pointermove', (e) => {
     if (dock.inert && !gesture && !e.buttons && e.pointerType === 'mouse' && e.clientY >= innerHeight - 12) {
       setPaperOnly(false);
     }
-    if (!roomEnded && (prefs.tool === 'move' || selected)) hoverCursor(e);
+    if (!roomEnded && (activeTool() === 'move' || selected)) hoverCursor(e);
     return;
   }
   pointers.set(e.pointerId, [e.clientX, e.clientY]);
@@ -802,7 +816,7 @@ function hoverCursor(e) {
   let css = null;
   if (corner) css = corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize';
   else if (selected && imageAt(doc, w.x, w.y) === selected) css = 'move';
-  else if (prefs.tool === 'move' && imageAt(doc, w.x, w.y)) css = 'pointer';
+  else if (activeTool() === 'move' && imageAt(doc, w.x, w.y)) css = 'pointer';
   if (css) { cursorKey = css; stage.style.cursor = css; } else updateCursor();
 }
 
@@ -922,7 +936,8 @@ stage.addEventListener('pointerleave', () => {
 
 addEventListener('blur', () => {
   spaceHeld = false;
-  updateCursor();
+  eraserHold = null;
+  if (!roomEnded) showTool();
 });
 
 // Trackpad: two fingers move the page, a pinch zooms (it arrives as ctrl + wheel).
@@ -995,7 +1010,10 @@ addEventListener('keydown', (e) => {
 
   switch (key) {
     case 'p': case 'b': setTool('pen'); break;
-    case 'e': setTool('eraser'); break;
+    case 'e':
+      eraserHold = { start: e.timeStamp, used: false };
+      showTool();
+      break;
     case 'v': setTool('move'); break;
     case '[': stepSize(-1); break;
     case ']': stepSize(1); break;
@@ -1023,6 +1041,13 @@ for (const type of ['mouseup', 'auxclick']) {
 }
 
 addEventListener('keyup', (e) => {
+  if (eraserHold && keyOf(e) === 'e') {
+    // Even a quick swipe counts as temporary use.
+    const tap = !eraserHold.used && e.timeStamp - eraserHold.start < 250;
+    eraserHold = null;
+    if (tap) setTool('eraser');
+    else showTool();
+  }
   if (e.key === 'Shift') shiftChanged(e);
   if (e.code === 'Space' && !(roomEnded && e.target.closest?.('#sharing button'))) {
     e.preventDefault();
@@ -1236,6 +1261,7 @@ async function shrinkEndedDock() {
 }
 
 function showEndedRoom() {
+  eraserHold = null;
   roomEnded = true;
   cancelGesture();
   select(null);

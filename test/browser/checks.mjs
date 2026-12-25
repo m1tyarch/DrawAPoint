@@ -151,7 +151,14 @@ export async function checks(b) {
     const button = document.querySelector(selector);
     return button.inert && getComputedStyle(button).opacity === '0';
   })`);
+  const tool = () => b.eval("document.querySelector('.tool[aria-checked=true]').dataset.tool");
+  await b.stroke([[400, 180], [400, 220]], { key: 'e', hold: 350 });
+  assert.equal((await page(b)).strokes.length, 0);
+  assert.equal(await tool(), 'pen', 'releasing E restores the pen');
+  await b.stroke([[200, 200], [400, 200], [600, 200]]);
+  assert.equal((await page(b)).strokes.length, 1);
   await b.keys('e');
+  assert.equal(await tool(), 'eraser', 'tapping E keeps the eraser');
   await b.keys('h');
   await b.wait(250);
   assert(await hidden(), 'H hides the tools');
