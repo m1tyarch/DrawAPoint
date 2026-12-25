@@ -97,8 +97,51 @@ async function png(b) {
   await b.eval("document.querySelector('#clear').click()");
 }
 
+async function checkPan(b) {
+  const result = await b.eval(`(async () => {
+    const { createRenderer } = await import('./src/render.js');
+    const canvas = document.createElement('canvas');
+    const renderer = createRenderer(canvas, document.createElement('canvas'));
+    const ctx = canvas.getContext('2d');
+    const line = (x, y) => ({ size: 8, pigment: 'ink', pts: [x, y, 1, x + 10, y, 1] });
+    const doc = { strokes: [line(40, 40), line(-15, 12), line(80, -12)], images: [] };
+    const view = { x: 0, y: 0, scale: 1 };
+    const scene = { doc, view, theme: 'dark' };
+    const red = (x, y) => ctx.getImageData(2 * x, 2 * y, 1, 1).data[0];
+    renderer.resize(120, 100, 2);
+    renderer.drawPage(scene);
+    let fills = 0;
+    const fill = ctx.fill.bind(ctx);
+    ctx.fill = path => { fills++; fill(path); };
+    view.x = view.y = 20;
+    renderer.drawPage(scene);
+    if (fills !== 2 || red(65, 60) < 200 || red(10, 32) < 200 || red(105, 8) < 200) return 'exposed edges';
+    for (let i = 0; i < 100; i++) {
+      view.x -= 0.2;
+      renderer.drawPage(scene);
+    }
+    if (red(45, 60) < 200 || red(65, 60) > 80) return 'fractional pan';
+    fills = 0;
+    doc.strokes.push(line(70, 50));
+    renderer.drawPage(scene);
+    if (fills !== 1 || red(75, 70) < 200) return 'append';
+    doc.strokes.pop();
+    renderer.drawPage(scene);
+    if (red(75, 70) > 80) return 'remove';
+    scene.theme = 'light';
+    renderer.drawPage(scene);
+    if (red(45, 60) > 80) return 'theme';
+    view.scale = 1.5;
+    renderer.drawPage(scene);
+    if (red(45, 60) < 200 || red(67, 80) > 80) return 'zoom';
+    return 'ok';
+  })()`);
+  assert.equal(result, 'ok', 'reuse of settled ink');
+}
+
 export async function checks(b) {
   await b.go();
+  await checkPan(b);
   assert(await b.eval("!!document.querySelector('#paper') && !!document.querySelector('.pigment')"));
   assert(await b.eval("!document.querySelector('button[title]')"));
   await b.hover(JSON.parse(await b.eval(`(() => {

@@ -16,8 +16,10 @@ export function createRenderer(paperCanvas, liveCanvas) {
   const bitmaps = new WeakMap(); // image → ImageBitmap once decoded
   const grains = {};
   let dpr = 1, width = 0, height = 0;
+  let painted = null;
 
   function resize(w, h, ratio) {
+    painted = null;
     width = w; height = h; dpr = ratio;
     for (const c of [paperCanvas, liveCanvas]) {
       c.width = Math.round(w * dpr);
@@ -70,23 +72,20 @@ export function createRenderer(paperCanvas, liveCanvas) {
   }
 
   /** The page into any context `w`×`h` css px at `ratio`: paper, grain that travels with it, pictures, then ink. */
-  function paintPage(ctx, w, h, ratio, { doc, view, theme, fading, hidden }) {
+  function paintPage(ctx, w, h, ratio, { doc, view, theme, fading, hidden }, region) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = PAPER[theme];
-    ctx.fillRect(0, 0, w * ratio, h * ratio);
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 
     // The grain moves with the page but keeps its own scale, so it stays fine at any zoom.
     const grain = grainOf(ctx, theme);
     const ox = ((view.x % GRAIN) + GRAIN) % GRAIN, oy = ((view.y % GRAIN) + GRAIN) % GRAIN;
     grain.setTransform(new DOMMatrix([ratio, 0, 0, ratio, ox * ratio, oy * ratio]));
     ctx.fillStyle = grain;
-    ctx.fillRect(0, 0, w * ratio, h * ratio);
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 
     ctx.setTransform(view.scale * ratio, 0, 0, view.scale * ratio, view.x * ratio, view.y * ratio);
-    const seen = {
-      minX: -view.x / view.scale, minY: -view.y / view.scale,
-      maxX: (w - view.x) / view.scale, maxY: (h - view.y) / view.scale,
-    };
+    const seen = region || bounds(view, 0, 0, w, h);
 
     ctx.imageSmoothingQuality = 'high';
     for (const img of doc.images) {
@@ -100,7 +99,19 @@ export function createRenderer(paperCanvas, liveCanvas) {
       }
     }
 
-    for (const s of doc.strokes) {
+    drawStrokes(ctx, doc.strokes, 0, seen, view, theme, fading, hidden);
+  }
+
+  function bounds(view, x, y, w, h) {
+    return {
+      minX: (x - view.x) / view.scale, minY: (y - view.y) / view.scale,
+      maxX: (x + w - view.x) / view.scale, maxY: (y + h - view.y) / view.scale,
+    };
+  }
+
+  function drawStrokes(ctx, strokes, start, seen, view, theme, fading, hidden) {
+    for (let i = start; i < strokes.length; i++) {
+      const s = strokes[i];
       if (hidden?.has(s) || !boxesTouch(seen, shapeOf(s).box)) continue;
       ctx.globalAlpha = fading && fading.has(s) ? 0.22 : 1;
       ink(ctx, s, theme, view.scale, pathOf(s));
@@ -108,8 +119,64 @@ export function createRenderer(paperCanvas, liveCanvas) {
     ctx.globalAlpha = 1;
   }
 
+  // Reuse only settled ink. Strokes are immutable, but pictures can move in place.
+  function unchangedBase({ doc, view, theme }) {
+    return painted && painted.theme === theme && painted.view.scale === view.scale
+      && painted.images.length === doc.images.length
+      && painted.images.every(({ item, x, y, w, h }, i) =>
+        item === doc.images[i] && item.x === x && item.y === y && item.w === w && item.h === h)
+      && painted.strokes.length <= doc.strokes.length
+      && painted.strokes.every((s, i) => s === doc.strokes[i]);
+  }
+
+  function repaintStrip(scene, x, y, w, h) {
+    if (!w || !h) return;
+    paper.save();
+    paper.beginPath();
+    paper.rect(x, y, w, h);
+    paper.clip();
+    // Include the thin ink edge outside the stroke's geometric bounds.
+    const seen = bounds(scene.view, x / dpr - 1, y / dpr - 1, w / dpr + 2, h / dpr + 2);
+    paintPage(paper, width, height, dpr, scene, seen);
+    paper.restore();
+  }
+
+  function reusePage(scene) {
+    const { view, doc, theme } = scene;
+    // Copy whole pixels so repeated fractional shifts never blur the ink.
+    // Keep the actual painted origin; subpixel movements then accumulate.
+    const dx = Math.round((view.x - painted.view.x) * dpr);
+    const dy = Math.round((view.y - painted.view.y) * dpr);
+    if (!dx && !dy) {
+      const origin = painted.view;
+      drawStrokes(paper, doc.strokes, painted.strokes.length, bounds(origin, 0, 0, width, height), origin, theme);
+      for (let i = painted.strokes.length; i < doc.strokes.length; i++) painted.strokes.push(doc.strokes[i]);
+      return true;
+    }
+    const w = paperCanvas.width, h = paperCanvas.height;
+    if (doc.strokes.length !== painted.strokes.length || Math.abs(dx) >= w || Math.abs(dy) >= h) return false;
+    const origin = { x: painted.view.x + dx / dpr, y: painted.view.y + dy / dpr, scale: view.scale };
+    const shifted = { ...scene, view: origin };
+    paper.save();
+    paper.resetTransform();
+    paper.drawImage(paperCanvas, dx, dy);
+    repaintStrip(shifted, dx > 0 ? 0 : w + dx, 0, Math.abs(dx), h);
+    repaintStrip(shifted, Math.max(0, dx), dy > 0 ? 0 : h + dy, w - Math.abs(dx), Math.abs(dy));
+    paper.restore();
+    paper.setTransform(origin.scale * dpr, 0, 0, origin.scale * dpr, origin.x * dpr, origin.y * dpr);
+    painted.view = origin;
+    return true;
+  }
+
   function drawPage(scene) {
+    const { doc, view, theme, fading, hidden } = scene;
+    const settled = !fading && !hidden?.size && (doc.strokes.length || doc.images.length);
+    if (settled && unchangedBase(scene) && reusePage(scene)) return;
     paintPage(paper, width, height, dpr, scene);
+    painted = settled ? {
+      view: { ...view }, theme, strokes: doc.strokes.slice(),
+      images: doc.images.map(item => ({ item, x: item.x, y: item.y, w: item.w, h: item.h })),
+    } : null;
   }
 
   /** The whole drawing as a PNG, on its paper, with a margin; null on an empty page. */
@@ -169,6 +236,7 @@ export function createRenderer(paperCanvas, liveCanvas) {
     bitmaps.set(img, null); // decoding: don't start twice
     try {
       bitmaps.set(img, await createImageBitmap(img.blob));
+      painted = null;
       onReady();
     } catch {
       // A picture that cannot be decoded stays a quiet placeholder.
