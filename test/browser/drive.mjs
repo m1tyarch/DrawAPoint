@@ -69,6 +69,7 @@ async function drive(socket, url, suite) {
   const move = ([x, y]) => ({ type: 'pointerMove', x: Math.round(x), y: Math.round(y), duration: 16 });
   await suite({
     eval: evaluate, wait,
+    resize: (width, height) => send('browsingContext.setViewport', { context, viewport: { width, height } }),
     async go(target = url) {
       await send('browsingContext.navigate', { context, url: target, wait: 'complete' });
       await wait(400);

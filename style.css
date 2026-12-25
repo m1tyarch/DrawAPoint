@@ -310,7 +310,7 @@ svg.ink { fill: currentColor; stroke: none; }
   box-shadow: 0 0 0 2px var(--chrome-solid), 0 0 0 3.5px var(--c);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 716px) {
   .brush { position: static; } /* the panel centres on the dock, not on the swatch */
   .brush-toggle { display: grid; }
 
@@ -332,7 +332,7 @@ svg.ink { fill: currentColor; stroke: none; }
     transition: opacity var(--quick) var(--ease), transform var(--quick) var(--ease);
   }
 
-  .brush.open .brush-panel {
+  .brush-toggle[aria-expanded="true"] + .brush-panel {
     opacity: 1;
     pointer-events: auto;
     transform: translate(-50%, 0) scale(1);
@@ -340,6 +340,18 @@ svg.ink { fill: currentColor; stroke: none; }
 
   .dock .sep { margin: 0 3px; }
   .tool, .action, .brush-toggle { width: 34px; }
+}
+
+@media (max-width: 376px) {
+  .dock { gap: 1px; }
+  .dock .sep { margin: 0 2px; }
+  .dock .group { gap: 0; }
+
+  /* Nine buttons, 33px for padding, dividers and gaps, 8px on either side. */
+  .tool, .action, .brush-toggle { width: min(34px, (100vw - 49px) / 9); }
+  .size { width: 30px; }
+  .pigment { width: 28px; }
+  .pigment::after { inset: 4px 0; }
 }
 
 /* --- Zoom ---------------------------------------------------------------- */

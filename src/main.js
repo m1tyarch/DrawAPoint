@@ -21,7 +21,7 @@ const $ = (id) => document.getElementById(id);
 const stage = $('stage');
 const selectionFrame = $('selection');
 const zoomButton = $('zoom');
-const brush = $('brush');
+const brushToggle = $('brush-toggle');
 
 const SIZES = [3, 8, 18];
 const ERASER_RADIUS = 10;   // screen px
@@ -279,7 +279,7 @@ function buildPalette() {
     b.setAttribute('role', 'radio');
     b.dataset.tip = `${p.name} (${i + 1})`;
     b.setAttribute('aria-label', p.name);
-    b.addEventListener('click', () => { setPigment(p.id); brush.classList.remove('open'); });
+    b.addEventListener('click', () => { setPigment(p.id); closeBrush(); });
     wells.append(b);
   });
 }
@@ -326,7 +326,7 @@ function stepSize(dir) {
 
 function paintSwatches() {
   for (const b of document.querySelectorAll('.pigment')) b.style.setProperty('--c', colorOf(b.dataset.pigment, prefs.theme));
-  $('brush-toggle').style.setProperty('--c', colorOf(prefs.pigment, prefs.theme));
+  brushToggle.style.setProperty('--c', colorOf(prefs.pigment, prefs.theme));
 }
 
 function setTheme(theme) {
@@ -726,7 +726,7 @@ stage.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'pen') penSeen = true;
   pointers.set(e.pointerId, [e.clientX, e.clientY]);
   stage.setPointerCapture(e.pointerId);
-  brush.classList.remove('open');
+  closeBrush();
   cancelAnimationFrame(glide);
 
   // A second finger means the page is being moved, not drawn on.
@@ -1000,7 +1000,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
 
   if ((key === 'delete' || key === 'backspace') && selected) { e.preventDefault(); removeSelected(); return; }
-  if (key === 'escape') { cancelGesture(); select(null); brush.classList.remove('open'); return; }
+  if (key === 'escape') { cancelGesture(); select(null); closeBrush(); return; }
   if (e.shiftKey && e.code === 'Digit1') { fitDrawing(); return; }
   if (key === '0') { resetZoom(); return; }
   if (roomEnded && key !== 't') return;
@@ -1120,7 +1120,7 @@ function hideTip() {
 function showTip(button) {
   hideTip();
   tipTimer = setTimeout(() => {
-    if (!button.getClientRects().length) return;
+    if (!button.getClientRects().length || button.getAttribute('aria-expanded') === 'true') return;
     tooltip.style.left = '8px';
     tooltip.textContent = button.dataset.tip;
     const rect = button.getBoundingClientRect();
@@ -1157,8 +1157,7 @@ const dock = document.querySelector('.dock');
 
 function setPaperOnly(hidden) {
   hideTip();
-  brush.classList.remove('open');
-  $('brush-toggle').setAttribute('aria-expanded', 'false');
+  closeBrush();
   dock.inert = hidden;
   menu(false);
   $('sharing').inert = hidden;
@@ -1176,11 +1175,23 @@ for (const el of [dock, zoomButton, $('notice'), selectionFrame]) {
 for (const b of document.querySelectorAll('.tool')) {
   b.addEventListener('click', () => { if (!roomEnded) setTool(b.dataset.tool); });
 }
-for (const b of document.querySelectorAll('.size')) b.addEventListener('click', () => { setSize(+b.dataset.size); brush.classList.remove('open'); });
-$('brush-toggle').addEventListener('click', () => {
-  const open = brush.classList.toggle('open');
-  $('brush-toggle').setAttribute('aria-expanded', open);
-});
+for (const b of document.querySelectorAll('.size')) b.addEventListener('click', () => { setSize(+b.dataset.size); closeBrush(); });
+
+const brushPanel = document.querySelector('.brush-panel');
+function setBrushOpen(open) {
+  const compact = !!brushToggle.offsetWidth;
+  if (!open && compact && brushPanel.contains(document.activeElement)) brushToggle.focus();
+  brushToggle.setAttribute('aria-expanded', open);
+  brushPanel.inert = compact && !open;
+}
+
+function closeBrush() {
+  if (brushToggle.getAttribute('aria-expanded') === 'true') setBrushOpen(false);
+}
+
+brushToggle.addEventListener('click', () => setBrushOpen(brushToggle.getAttribute('aria-expanded') !== 'true'));
+addEventListener('resize', () => setBrushOpen(false));
+setBrushOpen(false);
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('save').addEventListener('click', savePicture);

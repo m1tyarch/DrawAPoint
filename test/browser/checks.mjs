@@ -261,6 +261,38 @@ export async function checks(b) {
   console.log('PASS notice and PNG round trip');
   await arrows(b);
   console.log('PASS arrows');
+  await narrowDock(b);
+  console.log('PASS narrow dock, palette focus and menu tooltip');
+}
+
+async function narrowDock(b) {
+  const fits = selector => b.eval(`(() => {
+    const r = document.querySelector('${selector}').getBoundingClientRect();
+    return r.left >= 7.9 && r.right <= innerWidth - 7.9;
+  })()`);
+  for (const width of [717, 701, 390, 360, 320]) {
+    await b.resize(width, 720);
+    await b.wait(200);
+    assert(await fits('.dock'), 'dock fits at ' + width);
+  }
+  await b.eval("document.querySelector('#brush-toggle').focus()");
+  await b.keys('\uE004');
+  assert(await b.eval("!document.activeElement.closest('.brush-panel')"));
+  await b.eval("document.querySelector('#brush-toggle').click()");
+  await b.wait(200);
+  assert(await fits('.brush-panel'));
+  await b.eval("document.querySelector('.pigment').focus()");
+  await b.eval("document.activeElement.click()");
+  assert(await b.eval("document.activeElement.id === 'brush-toggle' && document.activeElement.ariaExpanded === 'false'"));
+  await b.keys('\uE004');
+  assert(await b.eval("!document.activeElement.closest('.brush-panel')"));
+  await b.eval("document.querySelector('#together').click()");
+  await b.hover([215, 30]);
+  await b.wait(600);
+  assert(await b.eval("document.querySelector('#together').ariaExpanded === 'true' && !document.querySelector('#tooltip.shown')"));
+  await b.resize(1366, 768);
+  await b.wait(200);
+  assert(await b.eval("!document.querySelector('.brush-panel').inert"));
 }
 
 async function arrows(b) {
