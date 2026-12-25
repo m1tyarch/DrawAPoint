@@ -96,3 +96,38 @@ export async function openStore() {
 
   return { load, save };
 }
+
+// Separate from the personal page. Auto-increment keys keep edits in submission
+// order, even across reloads. IndexedDB can keep picture Blobs without encoding.
+export async function openOutbox(room) {
+  const db = await new Promise((resolve, reject) => {
+    const req = indexedDB.open('drawapoint-pending', 1);
+    req.onupgradeneeded = () => {
+      const edits = req.result.createObjectStore('edits', { keyPath: 'key', autoIncrement: true });
+      edits.createIndex('room', 'room');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  const pending = await new Promise((resolve, reject) => {
+    const req = db.transaction('edits').objectStore('edits').index('room').getAll(room);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+  async function save(entry) {
+    const tx = db.transaction('edits', 'readwrite');
+    const req = tx.objectStore('edits').add({ room, edit: entry.edit });
+    await done(tx);
+    entry.key = req.result;
+  }
+
+  async function remove(entries) {
+    const tx = db.transaction('edits', 'readwrite');
+    const store = tx.objectStore('edits');
+    for (const entry of entries) if (entry.key != null) store.delete(entry.key);
+    await done(tx);
+  }
+
+  return { pending, save, remove };
+}

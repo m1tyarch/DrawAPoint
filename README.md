@@ -19,6 +19,8 @@ Choose the two figures beside the zoom level, then **Create link**. Send the lin
 Each person has their own view, colours and undo history. Anyone can erase ink or save a PNG.
 **Leave** returns to your personal page. The browser that created the link can also clear the page or **End sharing** for everyone.
 
+When browser storage is available, unconfirmed edits stay in this browser. Reopen the same link to send them once the connection returns.
+
 Shared drawings are stored on Cloudflare and deleted after 20 days without edits. Opening the link or moving the pointer leaves that deadline alone. Save a PNG to keep an editable copy.
 A shared page holds up to 5,000 items and 6 MB of encoded drawing data.
 

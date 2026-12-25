@@ -1366,8 +1366,12 @@ $('copy-room').onclick = async () => {
     notice('Link copied.');
   } catch { notice('Copy the link from the address bar.'); }
 };
-$('leave-room').onclick = () => {
-  if (room?.unsaved && !confirm('Leave without saving the latest changes?')) return;
+$('leave-room').onclick = async () => {
+  if (room?.unsaved) {
+    if (!confirm('Leave without saving the latest changes?')) return;
+    try { await room.discard(); }
+    catch { notice('Couldn’t remove the local changes.'); return; }
+  }
   location.hash = '';
 };
 $('save-ended-room').onclick = savePicture;
@@ -1418,6 +1422,7 @@ async function start() {
     if (!endpoint) return roomStatus(4004);
     room = joinRoom(doc, {
       render: renderRoom, status: roomStatus,
+      storageError: () => notice('Can’t save locally. Keep this tab open.'),
       remoteRemoval: () => {
         const before = snapshot();
         return () => animate(before, { removalsOnly: true });

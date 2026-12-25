@@ -34,6 +34,47 @@ async function savedStrokes(browser, buttonId) {
   })()`);
 }
 
+async function recoverEdits(owner, guest, url) {
+  // The first stroke reaches the server but its acknowledgement never arrives.
+  // The undo and the next stroke must survive a fresh document in the same profile.
+  await guest.eval(`(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).type === 'edit') {
+        this.addEventListener('message', event => {
+          if (JSON.parse(event.data).type === 'ack') event.stopImmediatePropagation();
+        }, true);
+      }
+      send.call(this, data);
+    };
+  })()`);
+  const queued = n => `import('./src/store.js').then(async ({ openOutbox }) => {
+    const store = await openOutbox(location.hash.slice(6).split('.')[0]);
+    return store.pending.length === ${n};
+  })`;
+  await guest.stroke([[400, 560], [700, 560]]);
+  await until(owner, inkAt(560));
+  await guest.keys('\uE009', 'z');
+  await guest.stroke([[400, 620], [700, 620]]);
+  await until(guest, queued(3));
+  assert(!await owner.eval(inkAt(620)));
+  await guest.go('about:blank');
+  await guest.go(url);
+  await until(owner, inkAt(620));
+  await until(guest, queued(0));
+  assert(!await owner.eval(inkAt(560)), 'the queued undo arrived in order');
+  assert.equal(await savedStrokes(owner, 'save'), 3, 'no duplicate or missing stroke');
+  await owner.keys('e');
+  await owner.stroke([[500, 600], [500, 640]]);
+  await owner.keys('p');
+  await until(owner, '!' + inkAt(620));
+  await guest.go('about:blank');
+  await guest.go(url);
+  await until(guest, "document.querySelector('#people').textContent === '2'");
+  assert.equal(await savedStrokes(guest, 'save'), 2, 'confirmed edits stay gone after another reload');
+  console.log('PASS reload with missing acknowledgement, queued undo and stroke');
+}
+
 export async function rooms(site) {
   await run(async owner => {
     await owner.go(site);
@@ -158,6 +199,7 @@ export async function rooms(site) {
       await guest.go(url);
       await until(guest, "document.querySelector('#people').textContent === '2'");
       await until(guest, inkAt(384));
+      await recoverEdits(owner, guest, url);
       await click(owner, 'together');
       assert(await owner.eval("document.querySelector('#room-end-confirmation').hidden"));
       await click(owner, 'end-room');

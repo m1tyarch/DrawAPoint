@@ -2,6 +2,7 @@ import { sampleStroke, samplesLength, samplesPrefix } from './ink.js';
 import { morphed } from './motion.js';
 import { toScreen } from './view.js';
 import { colorOf } from './pigments.js';
+import { openOutbox } from './store.js';
 import { toBase64, fromBase64 } from './drawing.js';
 
 // The published Worker address is public. Only the fragment contains the invitation secret.
@@ -68,18 +69,48 @@ export async function createRoom(doc) {
   return url.href;
 }
 
-export function joinRoom(doc, { render, status, count, repaint, movingImage, remoteRemoval }) {
+export function joinRoom(doc, { render, status, count, repaint, movingImage, remoteRemoval, storageError }) {
   let owner;
   try { owner = localStorage.getItem(ownerKey(roomId)); } catch { /* guest */ }
   let socket, connected = false, closed = false, first = true, delay = 500;
   let confirmed = new Map(), visible = new Map();
-  const pending = [];
   const peers = new Map();
+  let outbox, pending = [];
+  let nextSend = 0;
+
+  function warnIfUnstored(event) {
+    if (pending.some(entry => entry.key == null)) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }
+
+  async function removeStored(entries) {
+    if (!entries.length || !outbox) return;
+    await Promise.all(entries.map(entry => entry.saving));
+    await outbox.remove(entries);
+  }
+
+  async function discard() {
+    // Stop replay immediately when the participant explicitly abandons edits.
+    const entries = pending.splice(0);
+    try { await removeStored(entries); }
+    catch (error) {
+      pending = entries.concat(pending);
+      throw error;
+    }
+  }
+
+  function acknowledge() {
+    const entry = pending.shift();
+    removeStored([entry]).catch(storageError);
+    return entry.edit;
+  }
 
   // Server order plus unacknowledged local edits. Undo affects only the IDs in its own edit.
   function project() {
     visible = new Map(confirmed);
-    for (const edit of pending) apply(visible, edit);
+    for (const { edit } of pending) apply(visible, edit);
     const images = new Map(doc.images.map(m => [m.id, m]));
     doc.strokes = [];
     doc.images = [];
@@ -102,17 +133,26 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
     if (!connected || !next) return;
     const target = socket;
     try {
-      const data = await encode(next);
+      // Leave room for live previews under the Worker's 100 messages/s limit.
+      const wait = nextSend - performance.now();
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+      const data = await encode(next.edit);
       if (target !== socket || !connected || next !== pending[0]) return;
       if (data.length > 6001024) target.close(4009);
-      else target.send(data);
+      else {
+        target.send(data);
+        nextSend = performance.now() + 20;
+      }
     } catch {
       if (target === socket) target.close(4009);
     }
   }
 
   function submit(edit) {
-    pending.push({ ...edit, type: 'edit', id: crypto.randomUUID() });
+    const entry = { edit: { ...edit, type: 'edit', id: crypto.randomUUID() } };
+    pending.push(entry);
+    if (outbox) entry.saving = outbox.save(entry).catch(storageError);
+    else if (!connected) storageError();
     project();
     if (pending.length === 1) flush();
   }
@@ -141,7 +181,7 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
     switch (message.type) {
       case 'ready':
         confirmed = new Map(message.items.map(item => [item.id, decode(item)]));
-        while (pending.length && message.recent.includes(pending[0].id)) pending.shift();
+        while (pending.length && message.recent.includes(pending[0].edit.id)) acknowledge();
         connected = true;
         delay = 500;
         project();
@@ -149,8 +189,8 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
         flush();
         break;
       case 'ack':
-        if (pending[0]?.id === message.id) {
-          apply(confirmed, pending.shift());
+        if (pending[0]?.edit.id === message.id) {
+          apply(confirmed, acknowledge());
           project();
           flush();
         }
@@ -217,11 +257,14 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
       if (event.code >= 4000) {
         closed = true;
         if (event.code === 4004) {
+          if (first && pending.length) project();
+          discard().catch(storageError);
           try { localStorage.removeItem(ownerKey(roomId)); } catch { /* private mode */ }
         }
         status(event.code);
       } else {
         status('retry');
+        if (!outbox && pending.length) storageError();
         setTimeout(connect, delay);
         delay = Math.min(delay * 2, 10000);
       }
@@ -292,8 +335,13 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
     return strokes;
   }
 
-  connect();
+  openOutbox(roomId).then(store => {
+    outbox = store;
+    pending = store.pending;
+  }, () => { /* Still draw online if browser storage is unavailable. */ }).then(connect);
+  addEventListener('beforeunload', warnIfUnstored);
   return {
+    discard,
     record, preview, snap, live,
     finishPreview() { clearTimeout(previewTimer); },
     get animating() { return animating; },
@@ -302,6 +350,6 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
       socket.send('{"type":"end"}');
       return true;
     },
-    get unsaved() { return pending.length > 0; },
+    get unsaved() { return !first && pending.length > 0; },
   };
 }
