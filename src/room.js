@@ -1,4 +1,5 @@
 import { sampleStroke, samplesLength, samplesPrefix } from './ink.js';
+import { shapeOf } from './scene.js';
 import { morphed } from './motion.js';
 import { toScreen } from './view.js';
 import { colorOf } from './pigments.js';
@@ -75,6 +76,7 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
   let socket, connected = false, closed = false, first = true, delay = 500;
   let confirmed = new Map(), visible = new Map();
   const peers = new Map();
+  const finishing = new Map();
   let outbox, pending = [];
   let nextSend = 0;
 
@@ -190,15 +192,22 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
         break;
       case 'ack':
         if (pending[0]?.edit.id === message.id) {
+          // The same edit was already projected locally. Only its confirmation changes.
           apply(confirmed, acknowledge());
-          project();
           flush();
         }
         break;
       case 'edit': {
         const animateRemoval = message.remove.length ? remoteRemoval() : null;
-        forget(message.user);
-        apply(confirmed, { ...message, add: message.add.map(decode), move: message.move.map(placement) });
+        const add = message.add.map(decode);
+        const peer = peers.get(message.user);
+        if (peer) {
+          const stroke = add.find(item => item.pts && item.id === peer.value.stroke?.id);
+          if (stroke) finishStroke(message.user, peer, stroke);
+          // A delayed edit may arrive while the next stroke is already under way.
+          if (stroke || !peer.value.stroke || message.remove.includes(peer.value.stroke.id)) forget(message.user);
+        }
+        apply(confirmed, { ...message, add, move: message.move.map(placement) });
         project();
         animateRemoval?.();
         break;
@@ -304,11 +313,38 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
   }
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  // The document already includes the whole stroke for editing and export.
+  // Keep drawing its last segment on the live layer until the cursor catches up.
+  function finishStroke(user, peer, stroke) {
+    if (reduced.matches || peer.value.shaped || !peer.position) return;
+    const { samples } = shapeOf(stroke);
+    const length = samplesLength(samples);
+    if (length - peer.shown <= 1) return;
+    clearTimeout(peer.timer);
+    peers.delete(user);
+    finishing.set(stroke, {
+      ...peer, user, value: { ...peer.value, stroke }, samples, length,
+      begin: peer.shown, start: performance.now(),
+    });
+  }
+
+  function finishFrame(now) {
+    let changed = false;
+    for (const [stroke, tip] of finishing) {
+      if (reduced.matches || now >= tip.start + tip.duration || visible.get(stroke.id) !== stroke) {
+        tip.cursor.remove();
+        finishing.delete(stroke);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   let animating = false;
   function live(view, theme, now) {
     const strokes = [];
     animating = false;
-    for (const peer of peers.values()) {
+    for (const peer of [...peers.values(), ...finishing.values()]) {
       const { cursor, value, from } = peer;
       const t = reduced.matches ? 1 : Math.min(1, (now - peer.start) / peer.duration);
       if (t < 1) animating = true;
@@ -326,6 +362,11 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
         }
         strokes.push({ stroke, samples });
       }
+      // The next stroke can start before the previous tip has settled.
+      if (peer.user && peers.has(peer.user)) {
+        cursor.remove();
+        continue;
+      }
       peer.position = position;
       const { x, y } = toScreen(view, position.x, position.y);
       cursor.style.left = x + 'px';
@@ -342,7 +383,11 @@ export function joinRoom(doc, { render, status, count, repaint, movingImage, rem
   addEventListener('beforeunload', warnIfUnstored);
   return {
     discard,
-    record, preview, snap, live,
+    record, preview, snap, live, finishFrame,
+    get paper() {
+      if (!finishing.size) return doc;
+      return { images: doc.images, strokes: doc.strokes.filter(s => !finishing.has(s)) };
+    },
     finishPreview() { clearTimeout(previewTimer); },
     get animating() { return animating; },
     end() {

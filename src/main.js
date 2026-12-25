@@ -69,6 +69,7 @@ function paint({ page = true, live = false } = {}) {
 function draw() {
   frame = 0;
   const now = performance.now();
+  if (room?.finishFrame(now)) pageDirty = true;
   if (moving.length) {
     const before = moving.length;
     moving = moving.filter((m) => now < m.start + m.duration);
@@ -78,9 +79,10 @@ function draw() {
   if (pageDirty) {
     updatePaperMarker();
     const hidden = new Set(moving.filter((m) => m.dir === 'in' || m.kind === 'morph').map((m) => m.item));
-    renderer.drawPage({ doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null, hidden });
+    renderer.drawPage({ doc: room?.paper ?? doc, view, theme: prefs.theme, fading: gesture?.kind === 'erase' ? gesture.marked : null, hidden });
     placeSelection();
-    zoomButton.textContent = `${Math.round(view.scale * 100)}%`;
+    const label = `${Math.round(view.scale * 100)}%`;
+    if (zoomButton.textContent !== label) zoomButton.textContent = label;
   }
   if (liveDirty || (room && pageDirty)) {
     renderer.drawLive({
@@ -416,6 +418,7 @@ function fitDrawing() {
 // --- Pictures -------------------------------------------------------------
 
 function select(img) {
+  if (selected === img) return;
   selected = img;
   paint();
 }

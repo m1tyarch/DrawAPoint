@@ -133,6 +133,37 @@ export async function rooms(site) {
       return false;
     })()`);
     assert(smooth, 'cursor and ink move together between packets');
+    // Release before the last segment has appeared in a preview.
+    const finished = await owner.eval(`(async () => {
+      const cursor = document.querySelector('.peer');
+      const start = parseFloat(cursor.style.left);
+      const y = parseFloat(cursor.style.top);
+      const live = document.querySelector('#live');
+      const ratio = live.width / innerWidth;
+      const ctx = live.getContext('2d');
+      const paper = document.querySelector('#paper').getContext('2d');
+      const edit = (add, remove) => guests.at(-1).send(JSON.stringify({
+        type: 'edit', id: crypto.randomUUID(), add, remove, move: [],
+      }));
+      edit([{ id: 'sample', size: 8, pigment: 'ink', pen: true, pts: [-650, -300, 1, 100, -300, 1] }], []);
+      let between = false;
+      const deadline = performance.now() + 1800;
+      while (performance.now() < deadline) {
+        await new Promise(requestAnimationFrame);
+        const x = parseFloat(cursor.style.left);
+        const ink = paper.getImageData((start + 290) * ratio, y * ratio, 1, 1).data[0] > 150;
+        if (!cursor.isConnected && ink) {
+          edit([], ['sample']);
+          return between || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        }
+        if (x > start && x < start + 290 && !ink) {
+          const alpha = dx => ctx.getImageData((x + dx) * ratio, y * ratio, 1, 1).data[3];
+          if (alpha(-3) && !alpha(8)) between = true;
+        }
+      }
+      return false;
+    })()`);
+    assert(finished, 'the cursor finishes the last segment before it settles on paper');
     await owner.eval('guests.forEach(ws => ws.close())');
     await until(owner, "document.querySelector('#people').textContent === '1'");
     console.log('PASS invalid link, guest permissions and eight-person limit');
