@@ -27,17 +27,19 @@ export function createRenderer(paperCanvas, liveCanvas) {
     }
   }
 
-  // A faint deposit along the existing outline. Skip subpixel edges at low zoom.
   function ink(ctx, stroke, theme, scale, path) {
+    // Tight bends include overlapping discs. Paint the rim underneath so the
+    // solid fill covers all internal seams. Fading ink cannot mask them.
+    if (stroke.size * scale >= 4 && ctx.globalAlpha === 1) {
+      ctx.strokeStyle = 'rgba(24, 12, 4, 0.045)';
+      ctx.lineWidth = Math.min(stroke.size * 0.15, 1.6 / scale);
+      ctx.lineJoin = 'round';
+      if (path) ctx.stroke(path);
+      else ctx.stroke();
+    }
     ctx.fillStyle = colorOf(stroke.pigment, theme);
     if (path) ctx.fill(path);
     else ctx.fill();
-    if (stroke.size * scale < 4) return;
-    ctx.strokeStyle = 'rgba(24, 12, 4, 0.045)';
-    ctx.lineWidth = Math.min(stroke.size * 0.15, 1.6 / scale);
-    ctx.lineJoin = 'round';
-    if (path) ctx.stroke(path);
-    else ctx.stroke();
   }
 
   function pathOf(stroke) {

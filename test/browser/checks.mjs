@@ -97,6 +97,25 @@ async function png(b) {
   await b.eval("document.querySelector('#clear').click()");
 }
 
+async function checkInkBend(b) {
+  assert(await b.eval(`(async () => {
+    const { createRenderer } = await import('./src/render.js');
+    const paper = document.createElement('canvas');
+    const live = document.createElement('canvas');
+    const renderer = createRenderer(paper, live);
+    renderer.resize(400, 400, 1);
+    const stroke = { size: 18, pen: true, pigment: 'cinnabar',
+      pts: [5,25,1, 25,25,1, 27,26,1, 28,28,1, 28,45,1] };
+    const scene = { theme: 'dark', view: { x: 0, y: 0, scale: 8 } };
+    renderer.drawPage({ ...scene, doc: { strokes: [stroke], images: [] } });
+    renderer.drawLive({ ...scene, stroke });
+    return [paper, live].every(c => {
+      const data = c.getContext('2d').getImageData(160, 170, 80, 100).data;
+      return data.every((v, i) => v === data[i % 4]);
+    });
+  })()`), 'a tight bend stays solid inside at 800% on both layers');
+}
+
 async function checkPan(b) {
   const result = await b.eval(`(async () => {
     const { createRenderer } = await import('./src/render.js');
@@ -141,6 +160,7 @@ async function checkPan(b) {
 
 export async function checks(b) {
   await b.go();
+  await checkInkBend(b);
   await checkPan(b);
   assert(await b.eval("!!document.querySelector('#paper') && !!document.querySelector('.pigment')"));
   assert(await b.eval("!document.querySelector('button[title]')"));
