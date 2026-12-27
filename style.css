@@ -239,6 +239,18 @@ svg.ink { fill: currentColor; stroke: none; }
   .tool:hover, .action:hover:not(:disabled), .size:hover { color: var(--fg); }
 }
 
+#clear svg { transform-origin: 50% 82%; }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  #clear .lid {
+    transform-origin: 7px 7px;
+    transition: transform 160ms var(--ease);
+  }
+
+  #clear:hover:not(.emptied) .lid { transform: rotate(-18deg); }
+  #clear.emptied .lid { transition-delay: 55ms; }
+}
+
 .tool:active, .action:active:not(:disabled), .size:active, .pigment:active { transform: scale(0.92); }
 .action:disabled { color: var(--fg-faint); cursor: default; }
 

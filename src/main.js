@@ -1199,12 +1199,23 @@ $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('save').addEventListener('click', savePicture);
 $('theme').addEventListener('click', () => setTheme(prefs.theme === 'dark' ? 'light' : 'dark'));
-$('clear').addEventListener('click', () => {
+const clearButton = $('clear');
+clearButton.addEventListener('pointerleave', () => clearButton.classList.remove('emptied'));
+clearButton.addEventListener('click', () => {
   if (!doc.strokes.length && !doc.images.length) return;
   select(null);
   settle();
   const before = snapshot();
   commit(clearDoc(doc), { clear: true });
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (clearButton.matches(':hover')) clearButton.classList.add('emptied');
+    clearButton.querySelector('svg').animate([
+      { transform: 'none' },
+      { transform: 'translateY(1px) rotate(5deg)', offset: 0.28 },
+      { transform: 'rotate(-3deg)', offset: 0.6 },
+      { transform: 'none' },
+    ], { duration: 230, easing: 'ease-out' });
+  }
   animate(before);
   notice('Page cleared.', { action: 'Undo', onAction: undo });
 });
@@ -1414,7 +1425,9 @@ async function start() {
   bindTips();
   // The markup carries plain line icons; replace them with ones drawn in ink.
   for (const svg of document.querySelectorAll('svg[data-icon]')) {
-    svg.innerHTML = `<path d="${iconPath(svg.dataset.icon)}"/>`;
+    svg.innerHTML = svg.closest('#clear')
+      ? `<path d="${iconPath('trashBin')}"/><path class="lid" d="${iconPath('trashLid')}"/>`
+      : `<path d="${iconPath(svg.dataset.icon)}"/>`;
     svg.classList.add('ink');
   }
   setTheme(prefs.theme);

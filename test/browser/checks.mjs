@@ -268,7 +268,7 @@ export async function checks(b) {
   assert(line.every((v, i) => i % 3 !== 1 || Math.abs(v - line[1]) < 0.05), 'Shift line');
   console.log('PASS hold, undo and Shift');
 
-  await b.eval("document.querySelector('#clear').click()");
+  await checkTrash(b);
   assert(await b.eval("!!document.querySelector('#notice.shown')"));
   await b.eval("document.querySelector('#notice-action').click()");
   assert((await page(b)).strokes.length > 0, 'notice Undo restores the page');
@@ -283,6 +283,33 @@ export async function checks(b) {
   console.log('PASS arrows');
   await narrowDock(b);
   console.log('PASS narrow dock, palette focus and menu tooltip');
+}
+
+async function checkTrash(b) {
+  const centre = JSON.parse(await b.eval(`(() => {
+    const r = document.querySelector('#clear').getBoundingClientRect();
+    return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]);
+  })()`));
+  const hover = await b.eval("matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches");
+  const motion = await b.eval("!matchMedia('(prefers-reduced-motion: reduce)').matches");
+  const open = () => b.eval("getComputedStyle(document.querySelector('#clear .lid')).transform !== 'none'");
+  const clear = () => b.eval(`(() => {
+    document.querySelector('#clear').click();
+    return document.querySelector('#clear svg').getAnimations().length > 0;
+  })()`);
+  await b.hover(centre);
+  await b.wait(220);
+  assert.equal(await open(), hover);
+  await b.hover([300, 200]);
+  await b.wait(220);
+  assert(!await open(), 'the lid closes on pointer leave');
+  await b.hover(centre);
+  await b.wait(220);
+  assert.equal(await clear(), motion, 'the bin rocks only when motion is enabled');
+  await b.wait(300);
+  assert(!await open(), 'the lid stays closed after clearing');
+  assert(!await clear(), 'no shake on an empty sheet');
+  await b.hover([300, 200]);
 }
 
 async function narrowDock(b) {
