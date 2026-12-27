@@ -292,10 +292,17 @@ async function checkTrash(b) {
   })()`));
   const hover = await b.eval("matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches");
   const motion = await b.eval("!matchMedia('(prefers-reduced-motion: reduce)').matches");
-  const open = () => b.eval("getComputedStyle(document.querySelector('#clear .lid')).transform !== 'none'");
+  const open = () => b.eval(`(() => {
+    const lid = getComputedStyle(document.querySelector('#clear .trashLid')).transform;
+    return lid !== 'none' && new DOMMatrix(lid).b > 0;
+  })()`);
   const clear = () => b.eval(`(() => {
     document.querySelector('#clear').click();
-    return document.querySelector('#clear svg').getAnimations().length > 0;
+    const svg = document.querySelector('#clear svg');
+    const [drop] = svg.getAnimations();
+    if (!drop) return false;
+    drop.currentTime = drop.effect.getTiming().duration * 0.32;
+    return new DOMMatrix(getComputedStyle(svg).transform).f >= 3;
   })()`);
   await b.hover(centre);
   await b.wait(220);
@@ -305,11 +312,13 @@ async function checkTrash(b) {
   assert(!await open(), 'the lid closes on pointer leave');
   await b.hover(centre);
   await b.wait(220);
-  assert.equal(await clear(), motion, 'the bin rocks only when motion is enabled');
+  assert.equal(await clear(), motion, 'the bin dips after clearing only when motion is enabled');
   await b.wait(300);
-  assert(!await open(), 'the lid stays closed after clearing');
+  assert.equal(await open(), hover, 'the lid stays open while hovered after clearing');
   assert(!await clear(), 'no shake on an empty sheet');
   await b.hover([300, 200]);
+  await b.wait(220);
+  assert(!await open(), 'the lid closes after leaving the emptied bin');
 }
 
 async function narrowDock(b) {

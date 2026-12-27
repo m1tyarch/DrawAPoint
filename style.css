@@ -241,17 +241,40 @@ svg.ink { fill: currentColor; stroke: none; }
 
 #clear svg { transform-origin: 50% 82%; }
 
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  #clear .lid {
-    transform-origin: 7px 7px;
-    transition: transform 160ms var(--ease);
+@media (prefers-reduced-motion: no-preference) {
+  button svg.ink path, .size i, .swatch {
+    transform-origin: center;
+    transition: transform 170ms var(--ease);
   }
+  button svg.ink .trashLid { transform-origin: 17px 7px; }
+  button svg.ink .pen { transform-origin: 5px 19px; }
+  #theme svg { transition: transform 250ms var(--ease); }
+  :root[data-theme="light"] #theme svg { transform: rotate(180deg); }
 
-  #clear:hover:not(.emptied) .lid { transform: rotate(-18deg); }
-  #clear.emptied .lid { transition-delay: 55ms; }
+  #room-menu button, .notice button, #together {
+    transition: transform var(--quick) var(--ease), background-color var(--quick) var(--ease), color var(--quick) var(--ease);
+  }
+  button:active:not(:disabled, #clear) { transform: scale(0.96); }
+  .dock button:active:not(:disabled, #clear) { transform: scale(0.92); }
 }
 
-.tool:active, .action:active:not(:disabled), .size:active, .pigment:active { transform: scale(0.92); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  button:enabled:hover .trashLid { transform: rotate(18deg); }
+  .tool:hover .pen { transform: rotate(-12deg); }
+  .tool:hover .eraser { transform: rotate(10deg); }
+  .tool:hover .move { transform: translate(-1.5px, -1.5px); }
+  #undo:enabled:hover .undo { transform: translateX(-2px) rotate(-6deg); }
+  #redo:enabled:hover .redo { transform: translateX(2px) rotate(6deg); }
+  #save:enabled:hover .arrow { transform: translateY(1.3px); }
+  #theme:hover .theme { transform: rotate(22deg); }
+  #together:enabled:hover .friend { transform: translateX(0.8px) rotate(5deg); }
+  #together:enabled:hover .companion { transform: translateX(-0.6px) rotate(-5deg); }
+  .size:hover i { transform: scale(1.22); }
+  .brush-toggle:hover .swatch { transform: scale(1.09); }
+  .zoom:hover { transform: scale(1.06); }
+  #room-menu button:enabled:hover, .notice button:hover { transform: scale(1.035); }
+}
+
 .action:disabled { color: var(--fg-faint); cursor: default; }
 
 .tool[aria-checked="true"], .size[aria-checked="true"] {
@@ -381,7 +404,7 @@ svg.ink { fill: currentColor; stroke: none; }
   letter-spacing: 0.04em;
   color: var(--fg-dim);
   transition: color var(--quick) var(--ease), background-color var(--quick) var(--ease),
-    opacity var(--quick) var(--ease);
+    opacity var(--quick) var(--ease), transform var(--quick) var(--ease);
   z-index: 10;
 }
 

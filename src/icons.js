@@ -11,9 +11,11 @@ const BOW = 0.3; // how far a straight line strays from the ruler, in grid units
 
 // [points, pressure at the start, pressure at the end]
 const ICONS = {
-  together: [
+  friend: [
     [circle(9, 8, 3.2, -90, 270), 0.4, 0.4],
     [[[3, 19], [4, 15], [7, 13], [11, 13], [14, 15], [15, 19]], 0.25, 0.12],
+  ],
+  companion: [
     [circle(16, 8.5, 2.6, -110, 125), 0.35, 0.18],
     [[[16, 13], [19, 14], [21, 16], [21.5, 19]], 0.3, 0.12],
   ],
@@ -42,9 +44,11 @@ const ICONS = {
     [[[16.2, 6.5], [15.4, 17.6]], 0.15, 0.1],
     [[[18.1, 8.3], [17.6, 15.8]], 0.15, 0.1],
   ],
-  save: [
+  arrow: [
     [[[12.1, 4.4], [11.9, 14.6]], 0.5, 0.1],
     [[[8.0, 11.0], [11.9, 15.0], [15.9, 10.9]], 0.15, 0.1],
+  ],
+  tray: [
     [[[4.9, 14.3], [5.0, 18.6], [5.9, 19.5], [18.1, 19.6], [19.0, 18.7], [19.1, 14.2]], 0.3, 0.05],
   ],
   trashLid: [
@@ -56,7 +60,13 @@ const ICONS = {
       [17.2, 7.0]], 0.3, 0.05],
   ],
 };
-ICONS.trash = [...ICONS.trashLid, ...ICONS.trashBin];
+// Keep the moving parts separate without changing the original strokes.
+export const iconParts = {
+  trash: ['trashBin', 'trashLid'],
+  save: ['tray', 'arrow'],
+  together: ['friend', 'companion'],
+};
+for (const [name, parts] of Object.entries(iconParts)) ICONS[name] = parts.flatMap(part => ICONS[part]);
 ICONS.redo = ICONS.undo.map(([pts, a, b]) => [pts.map(([x, y]) => [24 - x, y]), a, b]);
 
 function circle(cx, cy, r, fromDeg, toDeg) {

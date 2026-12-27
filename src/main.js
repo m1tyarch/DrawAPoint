@@ -11,7 +11,7 @@ import { PIGMENTS, colorOf, isPigment } from './pigments.js';
 import { createRenderer, PAPER } from './render.js';
 import { openStore } from './store.js';
 import { keyOf } from './keys.js';
-import { iconPath } from './icons.js';
+import { iconPath, iconParts } from './icons.js';
 import { durationFor, frameOf, morphed } from './motion.js';
 import { recognize, arrow, arrowHead, lineEnds } from './shapes.js';
 import { samplesLength, straighten } from './ink.js';
@@ -1199,22 +1199,33 @@ $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('save').addEventListener('click', savePicture);
 $('theme').addEventListener('click', () => setTheme(prefs.theme === 'dark' ? 'light' : 'dark'));
+// Move the drawing inside the button, keeping its hit area still.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function nudge(selector, translate) {
+  if (reducedMotion.matches) return;
+  document.querySelector(selector).animate({ translate }, { duration: 210, easing: 'ease-in-out' });
+}
+
+document.querySelector('[data-tool="pen"]').addEventListener('click', () =>
+  nudge('.dock .pen', ['0 0', '-1px 1px', '1px 0', '0 0']));
+document.querySelector('[data-tool="eraser"]').addEventListener('click', () =>
+  nudge('.dock .eraser', ['0 0', '-2px 0', '2px 0', '0 0']));
+$('save').addEventListener('click', () => nudge('#save .arrow', ['0 0', '0 2px', '0 0']));
+
 const clearButton = $('clear');
-clearButton.addEventListener('pointerleave', () => clearButton.classList.remove('emptied'));
 clearButton.addEventListener('click', () => {
   if (!doc.strokes.length && !doc.images.length) return;
   select(null);
   settle();
   const before = snapshot();
   commit(clearDoc(doc), { clear: true });
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    if (clearButton.matches(':hover')) clearButton.classList.add('emptied');
+  if (!reducedMotion.matches) {
     clearButton.querySelector('svg').animate([
+      { transform: 'none', easing: 'ease-in' },
+      { transform: 'translateY(4px) scaleY(0.94)', offset: 0.32, easing: 'ease-out' },
+      { transform: 'translateY(-0.8px)', offset: 0.74, easing: 'ease-in-out' },
       { transform: 'none' },
-      { transform: 'translateY(1px) rotate(5deg)', offset: 0.28 },
-      { transform: 'rotate(-3deg)', offset: 0.6 },
-      { transform: 'none' },
-    ], { duration: 230, easing: 'ease-out' });
+    ], { duration: 280 });
   }
   animate(before);
   notice('Page cleared.', { action: 'Undo', onAction: undo });
@@ -1425,9 +1436,9 @@ async function start() {
   bindTips();
   // The markup carries plain line icons; replace them with ones drawn in ink.
   for (const svg of document.querySelectorAll('svg[data-icon]')) {
-    svg.innerHTML = svg.closest('#clear')
-      ? `<path d="${iconPath('trashBin')}"/><path class="lid" d="${iconPath('trashLid')}"/>`
-      : `<path d="${iconPath(svg.dataset.icon)}"/>`;
+    const name = svg.dataset.icon;
+    svg.innerHTML = (iconParts[name] || [name]).map(part =>
+      `<path class="${part}" d="${iconPath(part)}"/>`).join('');
     svg.classList.add('ink');
   }
   setTheme(prefs.theme);
